@@ -1,0 +1,25 @@
+# Gradle & Build
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local configuration (contains SDK path and personal Twitch Client ID)
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Keystores & secrets
+*.jks
+*.keystore

@@ -1,0 +1,6 @@
+# Copy this file to local.properties and fill in your Android SDK path and Twitch Client ID.
+# 1. Go to https://dev.twitch.tv/console/apps
+# 2. Register an Application (OAuth Redirect URL: http://localhost, Category: Application Integration, Client Type: Public)
+# 3. Copy the Client ID below.
+sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
+TWITCH_CLIENT_ID=your_twitch_client_id_here
