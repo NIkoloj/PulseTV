@@ -32,6 +32,13 @@ class PlayerViewModel(
 
     val liveFollowedStreams: StateFlow<List<TwitchStream>> = repository.liveFollowedCache
 
+    val pinnedLogins: StateFlow<Set<String>> = repository.pinnedLoginsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptySet(),
+        )
+
     val preferences: StateFlow<PlayerPreferences> = repository.preferencesFlow
         .stateIn(
             scope = viewModelScope,
@@ -43,6 +50,13 @@ class PlayerViewModel(
 
     init {
         resolveCurrentStream()
+    }
+
+    fun togglePinCurrentStream() {
+        val current = _uiState.value.stream
+        viewModelScope.launch {
+            runCatching { repository.togglePinChannel(current) }
+        }
     }
 
     fun switchToStream(stream: TwitchStream) {

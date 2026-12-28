@@ -125,12 +125,13 @@ data class WatchedChannel(
     val avatarUrl: String = "",
     val watchCount: Int = 1,
     val lastWatchedMs: Long = 0L,
+    val pinned: Boolean = false,
 )
 
 @Immutable
-data class RecommendedStream(
+data class ChannelFeedItem(
     val stream: TwitchStream,
-    val fromHistory: Boolean,
+    val badge: String? = null,
 )
 
 fun currentThumbnailBucket(nowMs: Long = System.currentTimeMillis()): Long = nowMs / 120_000L

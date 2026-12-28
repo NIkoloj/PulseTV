@@ -74,7 +74,7 @@ class TwitchStreamResolver(
             "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9",
             "0828119ded1c13477966434e15800ff57ddacf13ba1911c129dc2200705b0712",
         )
-        private val PLAYER_TYPES = listOf("site", "embed")
+        private val PLAYER_TYPES = listOf("embed", "site")
     }
 
     suspend fun resolveLiveStream(
@@ -194,7 +194,6 @@ class TwitchStreamResolver(
             .addQueryParameter("acmb", "e30=")
             .addQueryParameter("allow_source", "true")
             .addQueryParameter("allow_audio_only", "true")
-            .addQueryParameter("allow_spectre", "true")
             .addQueryParameter("fast_bread", lowLatencyEnabled.toString())
             .addQueryParameter("p", randomSeed.toString())
             .addQueryParameter("platform", "web")

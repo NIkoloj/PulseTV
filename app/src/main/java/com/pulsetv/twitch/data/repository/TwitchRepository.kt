@@ -8,11 +8,11 @@ import com.pulsetv.twitch.data.auth.DevicePollResult
 import com.pulsetv.twitch.data.auth.TwitchAuthService
 import com.pulsetv.twitch.data.stream.TwitchStreamResolver
 import com.pulsetv.twitch.domain.model.AuthSession
+import com.pulsetv.twitch.domain.model.ChannelFeedItem
 import com.pulsetv.twitch.domain.model.DeviceCodeInfo
 import com.pulsetv.twitch.domain.model.FollowedChannel
 import com.pulsetv.twitch.domain.model.PlayerPreferences
 import com.pulsetv.twitch.domain.model.QualityPreference
-import com.pulsetv.twitch.domain.model.RecommendedStream
 import com.pulsetv.twitch.domain.model.ResolvedStream
 import com.pulsetv.twitch.domain.model.SearchChannelResult
 import com.pulsetv.twitch.domain.model.TwitchGame
@@ -27,11 +27,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 data class FollowingFeed(
-    val liveStreams: List<TwitchStream>,
-    val frequentAndRecommended: List<RecommendedStream>,
+    val myLiveChannels: List<ChannelFeedItem>,
+    val recommendedStreams: List<TwitchStream>,
     val offlineChannels: List<FollowedChannel>,
 )
 
@@ -46,6 +47,7 @@ class TwitchRepository(
 
     val sessionFlow: Flow<AuthSession?> = authStore.sessionFlow
     val preferencesFlow: Flow<PlayerPreferences> = authStore.preferencesFlow
+    val pinnedLoginsFlow: Flow<Set<String>> = authStore.pinnedLoginsFlow
 
     private val _liveFollowedCache = MutableStateFlow<List<TwitchStream>>(emptyList())
     val liveFollowedCache: StateFlow<List<TwitchStream>> = _liveFollowedCache.asStateFlow()
@@ -100,6 +102,9 @@ class TwitchRepository(
         authStore.recordChannelWatch(stream)
     }
 
+    suspend fun togglePinChannel(stream: TwitchStream): Boolean =
+        authStore.togglePinChannel(stream)
+
     suspend fun loadFollowingFeed(): FollowingFeed = withValidSession { session ->
         coroutineScope {
             val liveDeferred = async {
@@ -120,15 +125,15 @@ class TwitchRepository(
             val followedLogins = followedDtos.map { it.broadcasterLogin.lowercase() }.toSet()
             val liveFollowedIds = liveDtos.map { it.userId }.toSet()
 
-            // Channels frequently watched by the user that are NOT followed
+            // Pinned & frequently watched channels that are NOT followed
             val nonFollowedHistory = watchHistory.filter { rec ->
                 rec.userLogin.lowercase() !in followedLogins && rec.userId !in followedIds
             }
+            val pinnedLogins = watchHistory.filter { it.pinned }.map { it.userLogin.lowercase() }.toSet()
             val historyRank = nonFollowedHistory.mapIndexed { idx, rec ->
                 rec.userLogin.lowercase() to idx
             }.toMap()
 
-            // Parallel lookup: live streams from non-followed watch history + game-based recommendations
             val historyLiveDeferred = async {
                 if (nonFollowedHistory.isEmpty()) {
                     emptyList()
@@ -142,6 +147,19 @@ class TwitchRepository(
                 }
             }
 
+            // Automatically detect preferred languages from followed streamers + device locale
+            val streamerLanguages = liveDtos
+                .map { it.language.lowercase() }
+                .filter { it.isNotBlank() && it != "other" }
+                .groupingBy { it }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.value }
+                .map { it.key }
+                .take(2)
+            val deviceLang = Locale.getDefault().language.lowercase().takeIf { it.length == 2 }
+            val preferredLanguages = (streamerLanguages + listOfNotNull(deviceLang)).distinct().take(3)
+
             val topGameIds = liveDtos
                 .map { it.gameId }
                 .filter { it.isNotBlank() }
@@ -150,14 +168,34 @@ class TwitchRepository(
                 .entries
                 .sortedByDescending { it.value }
                 .map { it.key }
-                .take(4)
+                .take(5)
 
             val recommendedDeferred = async {
                 runCatching {
-                    if (topGameIds.isNotEmpty()) {
-                        apiClient.getLiveStreamsByGameIds(session.accessToken, topGameIds, first = 24)
+                    val primary = if (topGameIds.isNotEmpty()) {
+                        apiClient.getLiveStreamsByGameIds(
+                            accessToken = session.accessToken,
+                            gameIds = topGameIds,
+                            languages = preferredLanguages,
+                            first = 28,
+                        )
                     } else {
-                        apiClient.getTopStreams(session.accessToken, first = 18)
+                        apiClient.getTopStreams(
+                            accessToken = session.accessToken,
+                            languages = preferredLanguages,
+                            first = 24,
+                        )
+                    }
+                    // Fallback without game filter (keeping language filter!) if too few matches
+                    if (primary.size >= 8) {
+                        primary
+                    } else {
+                        val langTop = apiClient.getTopStreams(
+                            accessToken = session.accessToken,
+                            languages = preferredLanguages,
+                            first = 20,
+                        )
+                        (primary + langTop).distinctBy { it.userId }
                     }
                 }.getOrDefault(emptyList())
             }
@@ -178,29 +216,37 @@ class TwitchRepository(
                 ).distinct()
             ensureAvatarsCached(session.accessToken, allNeededIds)
 
-            val liveStreams = liveDtos
+            // Unified "My Live Channels": Pinned non-followed + Followed live + Watched history live
+            val followedItems = liveDtos
                 .sortedByDescending { it.viewerCount }
-                .map { it.toDomain(avatarCache[it.userId].orEmpty()) }
+                .map { dto ->
+                    val badge = if (dto.userLogin.lowercase() in pinnedLogins) "★ Закреплён" else null
+                    ChannelFeedItem(
+                        stream = dto.toDomain(avatarCache[dto.userId].orEmpty()),
+                        badge = badge,
+                    )
+                }
 
-            val historyRecommended = historyLiveDtos
+            val historyItems = historyLiveDtos
                 .sortedBy { historyRank[it.userLogin.lowercase()] ?: Int.MAX_VALUE }
                 .map { dto ->
-                    RecommendedStream(
+                    val isPinned = dto.userLogin.lowercase() in pinnedLogins
+                    ChannelFeedItem(
                         stream = dto.toDomain(avatarCache[dto.userId].orEmpty()),
-                        fromHistory = true,
+                        badge = if (isPinned) "★ Закреплён" else "Вы смотрели",
                     )
                 }
 
-            val gameRecommended = recommendedDtos
+            // Pinned channels come first, then followed live, then other recently watched live
+            val pinnedNonFollowed = historyItems.filter { it.badge == "★ Закреплён" }
+            val recentNonFollowed = historyItems.filter { it.badge != "★ Закреплён" }
+            val myLiveChannels = pinnedNonFollowed + followedItems + recentNonFollowed
+
+            val recommendedStreams = recommendedDtos
                 .distinctBy { it.userId }
                 .sortedByDescending { it.viewerCount }
-                .take(18)
-                .map { dto ->
-                    RecommendedStream(
-                        stream = dto.toDomain(avatarCache[dto.userId].orEmpty()),
-                        fromHistory = false,
-                    )
-                }
+                .take(20)
+                .map { dto -> dto.toDomain(avatarCache[dto.userId].orEmpty()) }
 
             val offlineFollowed = followedDtos
                 .filter { it.broadcasterId !in liveFollowedIds }
@@ -216,7 +262,7 @@ class TwitchRepository(
 
             val offlineHistory = nonFollowedHistory
                 .filter { it.userLogin.lowercase() !in historyLiveLogins }
-                .take(12)
+                .take(15)
                 .map { rec ->
                     FollowedChannel(
                         broadcasterId = rec.userId.ifBlank { rec.userLogin },
@@ -227,13 +273,11 @@ class TwitchRepository(
                     )
                 }
 
-            val combinedQuickSwitch = (liveStreams + historyRecommended.map { it.stream })
-                .distinctBy { it.userLogin.lowercase() }
-            _liveFollowedCache.value = combinedQuickSwitch
+            _liveFollowedCache.value = myLiveChannels.map { it.stream }
 
             FollowingFeed(
-                liveStreams = liveStreams,
-                frequentAndRecommended = historyRecommended + gameRecommended,
+                myLiveChannels = myLiveChannels,
+                recommendedStreams = recommendedStreams,
                 offlineChannels = offlineHistory + offlineFollowed,
             )
         }

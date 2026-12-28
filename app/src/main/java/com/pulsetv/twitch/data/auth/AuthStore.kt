@@ -75,6 +75,10 @@ class AuthStore(
         decodeHistory(prefs[Keys.WATCH_HISTORY].orEmpty())
     }
 
+    val pinnedLoginsFlow: Flow<Set<String>> = watchHistoryFlow.map { list ->
+        list.filter { it.pinned }.map { it.userLogin.lowercase() }.toSet()
+    }
+
     suspend fun currentSession(): AuthSession? = sessionFlow.first()
 
     suspend fun currentPreferences(): PlayerPreferences = preferencesFlow.first()
@@ -154,10 +158,56 @@ class AuthStore(
             }
             current.add(0, updated)
             val trimmed = current
-                .sortedWith(compareByDescending<WatchedChannel> { it.watchCount }.thenByDescending { it.lastWatchedMs })
-                .take(40)
+                .sortedWith(
+                    compareByDescending<WatchedChannel> { it.pinned }
+                        .thenByDescending { it.watchCount }
+                        .thenByDescending { it.lastWatchedMs }
+                )
+                .take(50)
             prefs[Keys.WATCH_HISTORY] = json.encodeToString(trimmed)
         }
+    }
+
+    suspend fun togglePinChannel(stream: TwitchStream, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val login = stream.userLogin.trim().lowercase()
+        if (login.isBlank()) return false
+        var nowPinned = false
+        context.pulseDataStore.edit { prefs ->
+            val current = decodeHistory(prefs[Keys.WATCH_HISTORY].orEmpty()).toMutableList()
+            val idx = current.indexOfFirst { it.userLogin.equals(login, ignoreCase = true) }
+            val updated = if (idx >= 0) {
+                val prev = current.removeAt(idx)
+                nowPinned = !prev.pinned
+                prev.copy(
+                    userId = stream.userId.ifBlank { prev.userId },
+                    displayName = stream.userName.ifBlank { prev.displayName },
+                    avatarUrl = stream.avatarUrl.ifBlank { prev.avatarUrl },
+                    pinned = nowPinned,
+                    lastWatchedMs = nowMs,
+                )
+            } else {
+                nowPinned = true
+                WatchedChannel(
+                    userId = stream.userId,
+                    userLogin = login,
+                    displayName = stream.userName.ifBlank { login },
+                    avatarUrl = stream.avatarUrl,
+                    watchCount = 1,
+                    lastWatchedMs = nowMs,
+                    pinned = true,
+                )
+            }
+            current.add(0, updated)
+            val trimmed = current
+                .sortedWith(
+                    compareByDescending<WatchedChannel> { it.pinned }
+                        .thenByDescending { it.watchCount }
+                        .thenByDescending { it.lastWatchedMs }
+                )
+                .take(50)
+            prefs[Keys.WATCH_HISTORY] = json.encodeToString(trimmed)
+        }
+        return nowPinned
     }
 
     private fun decodeHistory(raw: String): List<WatchedChannel> {

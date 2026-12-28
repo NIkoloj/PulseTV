@@ -28,6 +28,7 @@ data class HelixStreamDto(
     @SerialName("viewer_count") val viewerCount: Int = 0,
     @SerialName("started_at") val startedAt: String = "",
     @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+    val language: String = "",
 )
 
 @Serializable

@@ -50,12 +50,11 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    val hasLiveFollowed = state.liveStreams.isNotEmpty()
-    val hasRecommended = state.frequentAndRecommended.isNotEmpty()
+    val hasMyLive = state.myLiveChannels.isNotEmpty()
+    val hasRecommended = state.recommendedStreams.isNotEmpty()
 
-    // Automatically move initial focus onto the first live stream card once the feed arrives
-    LaunchedEffect(hasLiveFollowed, hasRecommended, state.isLoading) {
-        if (!state.isLoading && (hasLiveFollowed || hasRecommended)) {
+    LaunchedEffect(hasMyLive, hasRecommended, state.isLoading) {
+        if (!state.isLoading && (hasMyLive || hasRecommended)) {
             runCatching { contentFocusRequester.requestFocus() }
         }
     }
@@ -71,13 +70,13 @@ fun HomeScreen(
             }
 
             when {
-                state.isLoading && !hasLiveFollowed && !hasRecommended -> {
+                state.isLoading && !hasMyLive && !hasRecommended -> {
                     item(key = "loading") {
                         LoadingRowPlaceholder(title = "Загружаем ваши каналы…")
                     }
                 }
 
-                state.error != null && !hasLiveFollowed && !hasRecommended -> {
+                state.error != null && !hasMyLive && !hasRecommended -> {
                     item(key = "error") {
                         MessageBannerCard(
                             title = "Не удалось загрузить ленту",
@@ -92,32 +91,33 @@ fun HomeScreen(
                 }
 
                 else -> {
-                    // Row 1: Followed Live Channels
-                    if (hasLiveFollowed) {
-                        item(key = "live_row", contentType = "stream_row") {
+                    // Row 1: Unified My Live Channels (Pinned + Followed + Watched History)
+                    if (hasMyLive) {
+                        item(key = "my_live_row", contentType = "stream_row") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionHeader(
-                                    title = "В эфире · Отслеживаемые",
-                                    count = state.liveStreams.size,
+                                    title = "В эфире · Мои каналы",
+                                    count = state.myLiveChannels.size,
                                 )
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 48.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
                                     itemsIndexed(
-                                        items = state.liveStreams,
-                                        key = { _, s -> s.userId },
+                                        items = state.myLiveChannels,
+                                        key = { _, item -> "my_${item.stream.userId}" },
                                         contentType = { _, _ -> "stream_card" },
-                                    ) { index, stream ->
+                                    ) { index, item ->
                                         val surfaceMod = Modifier
                                             .then(if (index == 0) Modifier.focusRequester(contentFocusRequester) else Modifier)
                                             .focusProperties { up = navFocusRequester }
 
                                         StreamCard(
-                                            stream = stream,
-                                            onClick = { onStreamSelected(stream) },
-                                            onFocused = { viewModel.onStreamFocused(stream) },
+                                            stream = item.stream,
+                                            onClick = { onStreamSelected(item.stream) },
+                                            onFocused = { viewModel.onStreamFocused(item.stream) },
                                             surfaceModifier = surfaceMod,
+                                            badgeText = item.badge,
                                         )
                                     }
                                 }
@@ -127,7 +127,7 @@ fun HomeScreen(
                         item(key = "empty_live") {
                             MessageBannerCard(
                                 title = "Сейчас никто из ваших каналов не в эфире",
-                                subtitle = "Откройте «Обзор», чтобы посмотреть популярные стримы прямо сейчас.",
+                                subtitle = "Откройте «Поиск» или «Обзор» — любой просмотренный или закреплённый канал автоматически появится здесь.",
                                 primaryLabel = "Открыть Обзор",
                                 onPrimaryClick = onNavigateToBrowse,
                                 secondaryLabel = "Обновить",
@@ -139,24 +139,24 @@ fun HomeScreen(
                         }
                     }
 
-                    // Row 2: Unified Frequently Watched (Non-Followed) + Recommended Live Channels
+                    // Row 2: Language-matched live recommendations in your games
                     if (hasRecommended) {
-                        val isTopFocusableRow = !hasLiveFollowed
+                        val isTopFocusableRow = !hasMyLive
                         item(key = "recommended_row", contentType = "recommended_row") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionHeader(
-                                    title = "Часто смотрите и рекомендации",
-                                    count = state.frequentAndRecommended.size,
+                                    title = "Похожие трансляции",
+                                    count = state.recommendedStreams.size,
                                 )
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 48.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
                                     itemsIndexed(
-                                        items = state.frequentAndRecommended,
-                                        key = { _, item -> "rec_${item.stream.userId}" },
+                                        items = state.recommendedStreams,
+                                        key = { _, stream -> "rec_${stream.userId}" },
                                         contentType = { _, _ -> "stream_card" },
-                                    ) { index, item ->
+                                    ) { index, stream ->
                                         val surfaceMod = Modifier
                                             .then(
                                                 if (isTopFocusableRow && index == 0) {
@@ -174,11 +174,10 @@ fun HomeScreen(
                                             )
 
                                         StreamCard(
-                                            stream = item.stream,
-                                            onClick = { onStreamSelected(item.stream) },
-                                            onFocused = { viewModel.onStreamFocused(item.stream) },
+                                            stream = stream,
+                                            onClick = { onStreamSelected(stream) },
+                                            onFocused = { viewModel.onStreamFocused(stream) },
                                             surfaceModifier = surfaceMod,
-                                            badgeText = if (item.fromHistory) "Вы смотрели" else null,
                                         )
                                     }
                                 }
@@ -188,7 +187,7 @@ fun HomeScreen(
                 }
             }
 
-            // Row 3: Offline Followed & Recently Watched Channels
+            // Row 3: Offline Followed & Pinned/Recent Channels
             if (state.offlineChannels.isNotEmpty()) {
                 item(key = "offline_row", contentType = "offline_row") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

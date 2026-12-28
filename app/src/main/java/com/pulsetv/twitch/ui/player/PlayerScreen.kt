@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -100,7 +101,9 @@ fun PlayerScreen(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val liveChannels by viewModel.liveFollowedStreams.collectAsStateWithLifecycle()
+    val pinnedLogins by viewModel.pinnedLogins.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val isCurrentPinned = state.stream.userLogin.lowercase() in pinnedLogins
 
     var hudVisible by remember { mutableStateOf(true) }
     var subPanel by remember { mutableStateOf(HudSubPanel.NONE) }
@@ -195,6 +198,15 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Auto-recover when HLS live window shifts past current position (e.g. after a commercial break)
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    playbackError = null
+                    isBuffering = true
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                    return
+                }
                 playbackError = "Ошибка воспроизведения: ${error.errorCodeName}"
                 isBuffering = false
             }
@@ -238,6 +250,20 @@ fun PlayerScreen(
         exoPlayer.setMediaSource(hlsSource)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+    }
+
+    // Live-edge drift watchdog: auto-resync if commercial break or buffering stalls playback far behind live
+    LaunchedEffect(isPlaying, state.resolved?.hlsPlaylistUrl) {
+        if (!isPlaying || state.resolved == null) return@LaunchedEffect
+        while (true) {
+            delay(12_000L)
+            if (exoPlayer.isPlaying && exoPlayer.isCurrentMediaItemLive) {
+                val liveOffset = exoPlayer.currentLiveOffset
+                if (liveOffset != C.TIME_UNSET && liveOffset > 25_000L) {
+                    exoPlayer.seekToDefaultPosition()
+                }
+            }
+        }
     }
 
     // Auto-hide HUD cleanly during playback
@@ -589,6 +615,15 @@ fun PlayerScreen(
                                 },
                             )
                         }
+
+                        TvActionButton(
+                            text = if (isCurrentPinned) "★ Закреплён" else "Закрепить",
+                            icon = Icons.Rounded.PushPin,
+                            onClick = {
+                                viewModel.togglePinCurrentStream()
+                                lastInteractionMs = System.currentTimeMillis()
+                            },
+                        )
 
                         TvActionButton(
                             text = "Обновить",

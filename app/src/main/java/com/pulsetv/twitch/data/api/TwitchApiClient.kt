@@ -77,6 +77,7 @@ class TwitchApiClient(
     suspend fun getTopStreams(
         accessToken: String,
         gameId: String? = null,
+        languages: List<String> = emptyList(),
         first: Int = 36,
     ): List<HelixStreamDto> {
         val builder = HELIX_BASE.newBuilder()
@@ -84,6 +85,9 @@ class TwitchApiClient(
             .addQueryParameter("first", first.coerceIn(1, 100).toString())
         if (!gameId.isNullOrBlank()) {
             builder.addQueryParameter("game_id", gameId)
+        }
+        languages.filter { it.isNotBlank() }.distinct().take(10).forEach { lang ->
+            builder.addQueryParameter("language", lang.lowercase())
         }
         return get(builder.build(), accessToken, HelixListResponse.serializer(HelixStreamDto.serializer())).data
     }
@@ -107,6 +111,7 @@ class TwitchApiClient(
     suspend fun getLiveStreamsByGameIds(
         accessToken: String,
         gameIds: List<String>,
+        languages: List<String> = emptyList(),
         first: Int = 24,
     ): List<HelixStreamDto> {
         val cleanIds = gameIds.filter { it.isNotBlank() }.distinct().take(10)
@@ -115,6 +120,9 @@ class TwitchApiClient(
             .addPathSegment("streams")
             .addQueryParameter("first", first.coerceIn(1, 100).toString())
         cleanIds.forEach { id -> builder.addQueryParameter("game_id", id) }
+        languages.filter { it.isNotBlank() }.distinct().take(10).forEach { lang ->
+            builder.addQueryParameter("language", lang.lowercase())
+        }
         return get(builder.build(), accessToken, HelixListResponse.serializer(HelixStreamDto.serializer())).data
     }
 
