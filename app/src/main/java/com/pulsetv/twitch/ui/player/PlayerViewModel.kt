@@ -70,6 +70,7 @@ class PlayerViewModel(
         resolveJob?.cancel()
         val target = _uiState.value.stream
         resolveJob = viewModelScope.launch {
+            runCatching { repository.recordChannelWatch(target) }
             try {
                 val resolved = repository.resolveLiveStream(target.userLogin)
                 _uiState.update {

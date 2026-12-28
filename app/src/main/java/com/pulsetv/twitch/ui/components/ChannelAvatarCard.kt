@@ -1,14 +1,7 @@
 package com.pulsetv.twitch.ui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,19 +17,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.pulsetv.twitch.domain.model.FollowedChannel
@@ -48,79 +46,74 @@ fun ChannelAvatarCard(
     channel: FollowedChannel,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String = "Оффлайн",
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "avatarCardScale",
-    )
-
+    var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
-    Column(
+
+    Surface(
+        onClick = onClick,
         modifier = modifier
-            .width(136.dp)
+            .width(128.dp)
             .zIndex(if (focused) 2f else 0f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(if (focused) PulseColors.SurfaceFocused else PulseColors.Surface)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) PulseColors.FocusBorder else PulseColors.GlassBorder,
-                shape = shape,
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = PulseColors.Surface,
+            focusedContainerColor = PulseColors.SurfaceFocused,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = shape),
+            focusedBorder = Border(BorderStroke(2.dp, PulseColors.FocusBorder), shape = shape),
+        ),
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(62.dp)
-                .clip(CircleShape)
-                .background(PulseColors.SurfaceElevated),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            if (channel.avatarUrl.isNotBlank()) {
-                AsyncImage(
-                    model = channel.avatarUrl,
-                    contentDescription = channel.broadcasterName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text(
-                    text = channel.broadcasterName.take(1).uppercase(),
-                    color = PulseColors.AccentSoft,
-                    style = MaterialTheme.typography.headlineMedium,
-                )
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(PulseColors.SurfaceElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (channel.avatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = channel.avatarUrl,
+                        contentDescription = channel.broadcasterName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = channel.broadcasterName.take(1).uppercase(),
+                        color = PulseColors.AccentSoft,
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                }
             }
+
+            Text(
+                text = channel.broadcasterName,
+                color = if (focused) Color.White else PulseColors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+
+            Text(
+                text = subtitle,
+                color = PulseColors.TextMuted,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+            )
         }
-
-        Text(
-            text = channel.broadcasterName,
-            color = if (focused) Color.White else PulseColors.TextPrimary,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-
-        Text(
-            text = "Оффлайн",
-            color = PulseColors.TextMuted,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-        )
     }
 }
 
@@ -130,51 +123,38 @@ fun CategoryCard(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    surfaceModifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "catScale",
-    )
-
+    var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
 
     Column(
         modifier = modifier
-            .width(138.dp)
-            .zIndex(if (focused) 2f else 0f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource),
+            .width(128.dp)
+            .zIndex(if (focused) 2f else 0f),
     ) {
-        Box(
-            modifier = Modifier
+        Surface(
+            onClick = onClick,
+            modifier = surfaceModifier
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
-                .clip(shape)
-                .background(PulseColors.SurfaceElevated)
-                .border(
-                    width = when {
-                        focused -> 2.5.dp
-                        selected -> 2.dp
-                        else -> 1.dp
-                    },
-                    color = when {
-                        focused -> PulseColors.FocusBorder
-                        selected -> PulseColors.Accent
-                        else -> PulseColors.GlassBorder
-                    },
+                .onFocusChanged { focused = it.isFocused },
+            shape = ClickableSurfaceDefaults.shape(shape = shape),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = PulseColors.SurfaceElevated,
+                focusedContainerColor = PulseColors.SurfaceElevated,
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
+            border = ClickableSurfaceDefaults.border(
+                border = Border(
+                    BorderStroke(
+                        width = if (selected) 2.dp else 1.dp,
+                        color = if (selected) PulseColors.Accent else PulseColors.GlassBorder,
+                    ),
                     shape = shape,
                 ),
+                focusedBorder = Border(BorderStroke(2.5.dp, PulseColors.FocusBorder), shape = shape),
+            ),
         ) {
             AsyncImage(
                 model = game.boxArtUrl(),
@@ -183,7 +163,7 @@ fun CategoryCard(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = game.name,
             color = when {

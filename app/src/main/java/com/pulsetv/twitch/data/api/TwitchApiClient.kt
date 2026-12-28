@@ -88,6 +88,36 @@ class TwitchApiClient(
         return get(builder.build(), accessToken, HelixListResponse.serializer(HelixStreamDto.serializer())).data
     }
 
+    suspend fun getLiveStreamsByLogins(
+        accessToken: String,
+        userLogins: List<String>,
+    ): List<HelixStreamDto> {
+        val cleanLogins = userLogins.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+        if (cleanLogins.isEmpty()) return emptyList()
+        val results = mutableListOf<HelixStreamDto>()
+        cleanLogins.chunked(100).forEach { chunk ->
+            val builder = HELIX_BASE.newBuilder().addPathSegment("streams")
+            chunk.forEach { login -> builder.addQueryParameter("user_login", login) }
+            val response = get(builder.build(), accessToken, HelixListResponse.serializer(HelixStreamDto.serializer()))
+            results += response.data
+        }
+        return results
+    }
+
+    suspend fun getLiveStreamsByGameIds(
+        accessToken: String,
+        gameIds: List<String>,
+        first: Int = 24,
+    ): List<HelixStreamDto> {
+        val cleanIds = gameIds.filter { it.isNotBlank() }.distinct().take(10)
+        if (cleanIds.isEmpty()) return emptyList()
+        val builder = HELIX_BASE.newBuilder()
+            .addPathSegment("streams")
+            .addQueryParameter("first", first.coerceIn(1, 100).toString())
+        cleanIds.forEach { id -> builder.addQueryParameter("game_id", id) }
+        return get(builder.build(), accessToken, HelixListResponse.serializer(HelixStreamDto.serializer())).data
+    }
+
     suspend fun searchChannels(
         accessToken: String,
         query: String,

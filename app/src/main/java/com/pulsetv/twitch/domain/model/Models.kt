@@ -1,6 +1,7 @@
 package com.pulsetv.twitch.domain.model
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.Serializable
 
 @Immutable
 data class UserProfile(
@@ -113,6 +114,23 @@ data class ResolvedStream(
     val channelLogin: String,
     val hlsPlaylistUrl: String,
     val lowLatencyEnabled: Boolean,
+)
+
+@Immutable
+@Serializable
+data class WatchedChannel(
+    val userId: String,
+    val userLogin: String,
+    val displayName: String,
+    val avatarUrl: String = "",
+    val watchCount: Int = 1,
+    val lastWatchedMs: Long = 0L,
+)
+
+@Immutable
+data class RecommendedStream(
+    val stream: TwitchStream,
+    val fromHistory: Boolean,
 )
 
 fun currentThumbnailBucket(nowMs: Long = System.currentTimeMillis()): Long = nowMs / 120_000L

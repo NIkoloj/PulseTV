@@ -1,23 +1,15 @@
 package com.pulsetv.twitch.ui.search
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -33,13 +25,18 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -48,8 +45,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.pulsetv.twitch.domain.model.SearchChannelResult
@@ -61,20 +61,23 @@ import com.pulsetv.twitch.ui.theme.PulseColors
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
+    contentFocusRequester: FocusRequester,
+    navFocusRequester: FocusRequester,
     onStreamSelected: (TwitchStream) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
+    var searchFocused by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 92.dp, start = 52.dp, end = 52.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+                .padding(top = 78.dp, start = 48.dp, end = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Apple TV Glass Search Bar
+            // Apple TV Glass Search Bar with explicit Up -> NavBar focus routing
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -84,16 +87,20 @@ fun SearchScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(PulseColors.SurfaceElevated)
-                        .border(1.5.dp, PulseColors.GlassBorder, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .background(if (searchFocused) PulseColors.SurfaceFocused else PulseColors.SurfaceElevated)
+                        .border(
+                            width = if (searchFocused) 2.dp else 1.dp,
+                            color = if (searchFocused) PulseColors.FocusBorder else PulseColors.GlassBorder,
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .padding(horizontal = 20.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = PulseColors.TextSecondary,
+                        tint = if (searchFocused) Color.White else PulseColors.TextSecondary,
                         modifier = Modifier.size(22.dp),
                     )
                     Box(modifier = Modifier.weight(1f)) {
@@ -112,7 +119,11 @@ fun SearchScreen(
                             cursorBrush = SolidColor(PulseColors.AccentSoft),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(contentFocusRequester)
+                                .focusProperties { up = navFocusRequester }
+                                .onFocusChanged { searchFocused = it.isFocused },
                         )
                     }
                 }
@@ -122,6 +133,7 @@ fun SearchScreen(
                         text = "Очистить",
                         icon = Icons.Rounded.Close,
                         onClick = { viewModel.clearQuery() },
+                        modifier = Modifier.focusProperties { up = navFocusRequester },
                     )
                 }
             }
@@ -163,8 +175,8 @@ fun SearchScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(
@@ -191,7 +203,7 @@ fun SearchScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 28.dp)
+                    .padding(bottom = 24.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(PulseColors.SurfaceFocused)
                     .border(1.dp, PulseColors.GlassBorder, RoundedCornerShape(999.dp))
@@ -212,92 +224,86 @@ private fun SearchResultCard(
     channel: SearchChannelResult,
     onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "searchCardScale",
-    )
-
+    var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
-    Row(
+
+    Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(if (focused) 2f else 0f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(if (focused) PulseColors.SurfaceFocused else PulseColors.Surface)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) PulseColors.FocusBorder else PulseColors.GlassBorder,
-                shape = shape,
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = PulseColors.Surface,
+            focusedContainerColor = PulseColors.SurfaceFocused,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = shape),
+            focusedBorder = Border(BorderStroke(2.dp, PulseColors.FocusBorder), shape = shape),
+        ),
     ) {
-        AsyncImage(
-            model = channel.avatarUrl,
-            contentDescription = channel.displayName,
-            contentScale = ContentScale.Crop,
+        Row(
             modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(PulseColors.SurfaceElevated),
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = channel.displayName,
-                    color = if (focused) Color.White else PulseColors.TextPrimary,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (channel.isLive) {
-                    LivePill()
-                }
-            }
-
-            if (channel.title.isNotBlank()) {
-                Text(
-                    text = channel.title,
-                    color = PulseColors.TextSecondary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Text(
-                text = when {
-                    channel.gameName.isNotBlank() -> channel.gameName
-                    channel.isLive -> "В эфире"
-                    else -> "Оффлайн"
-                },
-                color = if (channel.isLive) PulseColors.AccentSoft else PulseColors.TextMuted,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            AsyncImage(
+                model = channel.avatarUrl,
+                contentDescription = channel.displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(PulseColors.SurfaceElevated),
             )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = channel.displayName,
+                        color = if (focused) Color.White else PulseColors.TextPrimary,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (channel.isLive) {
+                        LivePill()
+                    }
+                }
+
+                if (channel.title.isNotBlank()) {
+                    Text(
+                        text = channel.title,
+                        color = PulseColors.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Text(
+                    text = when {
+                        channel.gameName.isNotBlank() -> channel.gameName
+                        channel.isLive -> "В эфире"
+                        else -> "Оффлайн"
+                    },
+                    color = if (channel.isLive) PulseColors.AccentSoft else PulseColors.TextMuted,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
-# kotlinx.serialization
--keepattributes *Annotation*, InnerClasses
+# kotlinx.serialization (keep DTOs and domain serializable models intact under R8)
+-keepattributes *Annotation*, InnerClasses, Signature
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
@@ -7,13 +7,8 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.pulsetv.twitch.data.**$$serializer { *; }
--keepclassmembers class com.pulsetv.twitch.data.** {
-    *** Companion;
-}
--keepclasseswithmembers class com.pulsetv.twitch.data.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
+-keep,includedescriptorclasses class com.pulsetv.twitch.data.** { *; }
+-keep,includedescriptorclasses class com.pulsetv.twitch.domain.model.WatchedChannel** { *; }
 
 # OkHttp
 -dontwarn okhttp3.**

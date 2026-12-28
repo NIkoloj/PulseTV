@@ -12,6 +12,7 @@ import com.pulsetv.twitch.domain.model.DeviceCodeInfo
 import com.pulsetv.twitch.domain.model.FollowedChannel
 import com.pulsetv.twitch.domain.model.PlayerPreferences
 import com.pulsetv.twitch.domain.model.QualityPreference
+import com.pulsetv.twitch.domain.model.RecommendedStream
 import com.pulsetv.twitch.domain.model.ResolvedStream
 import com.pulsetv.twitch.domain.model.SearchChannelResult
 import com.pulsetv.twitch.domain.model.TwitchGame
@@ -30,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 data class FollowingFeed(
     val liveStreams: List<TwitchStream>,
+    val frequentAndRecommended: List<RecommendedStream>,
     val offlineChannels: List<FollowedChannel>,
 )
 
@@ -94,6 +96,10 @@ class TwitchRepository(
     suspend fun setLowLatencyEnabled(enabled: Boolean) =
         authStore.setLowLatencyEnabled(enabled)
 
+    suspend fun recordChannelWatch(stream: TwitchStream) {
+        authStore.recordChannelWatch(stream)
+    }
+
     suspend fun loadFollowingFeed(): FollowingFeed = withValidSession { session ->
         coroutineScope {
             val liveDeferred = async {
@@ -102,20 +108,102 @@ class TwitchRepository(
             val followedDeferred = async {
                 apiClient.getFollowedChannels(session.accessToken, session.user.id)
             }
+            val historyDeferred = async {
+                authStore.currentWatchHistory()
+            }
 
             val liveDtos = liveDeferred.await()
             val followedDtos = followedDeferred.await()
+            val watchHistory = historyDeferred.await()
 
-            val liveIds = liveDtos.map { it.userId }.toSet()
-            val allNeededIds = (liveDtos.map { it.userId } + followedDtos.map { it.broadcasterId }).distinct()
+            val followedIds = followedDtos.map { it.broadcasterId }.toSet()
+            val followedLogins = followedDtos.map { it.broadcasterLogin.lowercase() }.toSet()
+            val liveFollowedIds = liveDtos.map { it.userId }.toSet()
+
+            // Channels frequently watched by the user that are NOT followed
+            val nonFollowedHistory = watchHistory.filter { rec ->
+                rec.userLogin.lowercase() !in followedLogins && rec.userId !in followedIds
+            }
+            val historyRank = nonFollowedHistory.mapIndexed { idx, rec ->
+                rec.userLogin.lowercase() to idx
+            }.toMap()
+
+            // Parallel lookup: live streams from non-followed watch history + game-based recommendations
+            val historyLiveDeferred = async {
+                if (nonFollowedHistory.isEmpty()) {
+                    emptyList()
+                } else {
+                    runCatching {
+                        apiClient.getLiveStreamsByLogins(
+                            session.accessToken,
+                            nonFollowedHistory.map { it.userLogin },
+                        )
+                    }.getOrDefault(emptyList())
+                }
+            }
+
+            val topGameIds = liveDtos
+                .map { it.gameId }
+                .filter { it.isNotBlank() }
+                .groupingBy { it }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.value }
+                .map { it.key }
+                .take(4)
+
+            val recommendedDeferred = async {
+                runCatching {
+                    if (topGameIds.isNotEmpty()) {
+                        apiClient.getLiveStreamsByGameIds(session.accessToken, topGameIds, first = 24)
+                    } else {
+                        apiClient.getTopStreams(session.accessToken, first = 18)
+                    }
+                }.getOrDefault(emptyList())
+            }
+
+            val historyLiveDtos = historyLiveDeferred.await()
+            val historyLiveLogins = historyLiveDtos.map { it.userLogin.lowercase() }.toSet()
+            val recommendedDtos = recommendedDeferred.await().filter { dto ->
+                dto.userId !in followedIds &&
+                    dto.userLogin.lowercase() !in followedLogins &&
+                    dto.userLogin.lowercase() !in historyLiveLogins
+            }
+
+            val allNeededIds = (
+                liveDtos.map { it.userId } +
+                    followedDtos.map { it.broadcasterId } +
+                    historyLiveDtos.map { it.userId } +
+                    recommendedDtos.map { it.userId }
+                ).distinct()
             ensureAvatarsCached(session.accessToken, allNeededIds)
 
             val liveStreams = liveDtos
                 .sortedByDescending { it.viewerCount }
                 .map { it.toDomain(avatarCache[it.userId].orEmpty()) }
 
-            val offlineChannels = followedDtos
-                .filter { it.broadcasterId !in liveIds }
+            val historyRecommended = historyLiveDtos
+                .sortedBy { historyRank[it.userLogin.lowercase()] ?: Int.MAX_VALUE }
+                .map { dto ->
+                    RecommendedStream(
+                        stream = dto.toDomain(avatarCache[dto.userId].orEmpty()),
+                        fromHistory = true,
+                    )
+                }
+
+            val gameRecommended = recommendedDtos
+                .distinctBy { it.userId }
+                .sortedByDescending { it.viewerCount }
+                .take(18)
+                .map { dto ->
+                    RecommendedStream(
+                        stream = dto.toDomain(avatarCache[dto.userId].orEmpty()),
+                        fromHistory = false,
+                    )
+                }
+
+            val offlineFollowed = followedDtos
+                .filter { it.broadcasterId !in liveFollowedIds }
                 .map { dto ->
                     FollowedChannel(
                         broadcasterId = dto.broadcasterId,
@@ -126,10 +214,27 @@ class TwitchRepository(
                     )
                 }
 
-            _liveFollowedCache.value = liveStreams
+            val offlineHistory = nonFollowedHistory
+                .filter { it.userLogin.lowercase() !in historyLiveLogins }
+                .take(12)
+                .map { rec ->
+                    FollowedChannel(
+                        broadcasterId = rec.userId.ifBlank { rec.userLogin },
+                        broadcasterLogin = rec.userLogin,
+                        broadcasterName = rec.displayName,
+                        avatarUrl = avatarCache[rec.userId] ?: rec.avatarUrl,
+                        isLive = false,
+                    )
+                }
+
+            val combinedQuickSwitch = (liveStreams + historyRecommended.map { it.stream })
+                .distinctBy { it.userLogin.lowercase() }
+            _liveFollowedCache.value = combinedQuickSwitch
+
             FollowingFeed(
                 liveStreams = liveStreams,
-                offlineChannels = offlineChannels,
+                frequentAndRecommended = historyRecommended + gameRecommended,
+                offlineChannels = offlineHistory + offlineFollowed,
             )
         }
     }
@@ -177,7 +282,7 @@ class TwitchRepository(
     }
 
     private suspend fun ensureAvatarsCached(accessToken: String, userIds: List<String>) {
-        val missing = userIds.distinct().filter { !avatarCache.containsKey(it) }
+        val missing = userIds.distinct().filter { it.isNotBlank() && !avatarCache.containsKey(it) }
         if (missing.isEmpty()) return
         runCatching {
             val users = apiClient.getUsersByIds(accessToken, missing)

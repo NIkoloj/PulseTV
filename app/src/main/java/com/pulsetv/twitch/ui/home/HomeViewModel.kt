@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pulsetv.twitch.data.repository.TwitchRepository
 import com.pulsetv.twitch.domain.model.FollowedChannel
+import com.pulsetv.twitch.domain.model.RecommendedStream
 import com.pulsetv.twitch.domain.model.TwitchStream
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 data class HomeUiState(
     val isLoading: Boolean = true,
     val liveStreams: List<TwitchStream> = emptyList(),
+    val frequentAndRecommended: List<RecommendedStream> = emptyList(),
     val offlineChannels: List<FollowedChannel> = emptyList(),
     val heroStream: TwitchStream? = null,
     val error: String? = null,
@@ -40,18 +42,25 @@ class HomeViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             if (!silent) {
-                _uiState.update { it.copy(isLoading = it.liveStreams.isEmpty(), error = null) }
+                _uiState.update {
+                    it.copy(
+                        isLoading = it.liveStreams.isEmpty() && it.frequentAndRecommended.isEmpty(),
+                        error = null,
+                    )
+                }
             }
             try {
                 val feed = repository.loadFollowingFeed()
                 _uiState.update { current ->
+                    val allLive = feed.liveStreams + feed.frequentAndRecommended.map { it.stream }
                     val preservedHero = current.heroStream?.let { prev ->
-                        feed.liveStreams.firstOrNull { it.userId == prev.userId }
-                    } ?: feed.liveStreams.firstOrNull()
+                        allLive.firstOrNull { it.userId == prev.userId }
+                    } ?: allLive.firstOrNull()
 
                     current.copy(
                         isLoading = false,
                         liveStreams = feed.liveStreams,
+                        frequentAndRecommended = feed.frequentAndRecommended,
                         offlineChannels = feed.offlineChannels,
                         heroStream = preservedHero,
                         error = null,
@@ -61,7 +70,7 @@ class HomeViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = e.message ?: "Не удалось загрузить отслеживаемые каналы",
+                        error = e.message ?: "Не удалось загрузить каналы",
                     )
                 }
             }

@@ -1,14 +1,7 @@
 package com.pulsetv.twitch.ui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,22 +17,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.pulsetv.twitch.domain.model.TwitchStream
@@ -52,100 +49,100 @@ fun StreamCard(
     onClick: () -> Unit,
     onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
-    cardWidth: Dp = 276.dp,
+    surfaceModifier: Modifier = Modifier,
+    cardWidth: Dp = 246.dp,
     compact: Boolean = false,
+    badgeText: String? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-
-    LaunchedEffect(focused) {
-        if (focused) onFocused()
-    }
-
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "streamCardScale",
-    )
-
+    var focused by remember { mutableStateOf(false) }
     val cardShape = RoundedCornerShape(14.dp)
 
     Column(
         modifier = modifier
             .width(cardWidth)
-            .zIndex(if (focused) 2f else 0f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource),
+            .zIndex(if (focused) 2f else 0f),
     ) {
-        // 16:9 Stream Preview Artwork
-        Box(
-            modifier = Modifier
+        // Single native TV Surface focus target (eliminates nested clickable/focusable traps!)
+        Surface(
+            onClick = onClick,
+            modifier = surfaceModifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(cardShape)
-                .background(PulseColors.SurfaceElevated)
-                .border(
-                    width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused) PulseColors.FocusBorder else PulseColors.GlassBorder,
-                    shape = cardShape,
-                ),
+                .onFocusChanged { state ->
+                    focused = state.isFocused
+                    if (state.isFocused) onFocused()
+                },
+            shape = ClickableSurfaceDefaults.shape(shape = cardShape),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = PulseColors.SurfaceElevated,
+                focusedContainerColor = PulseColors.SurfaceElevated,
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            border = ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = cardShape),
+                focusedBorder = Border(BorderStroke(2.5.dp, PulseColors.FocusBorder), shape = cardShape),
+            ),
         ) {
-            AsyncImage(
-                model = stream.cardThumbnailUrl(),
-                contentDescription = stream.userName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // Bottom subtle vignette for readability
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0xB807080C)),
-                        )
-                    )
-            )
-
-            LivePill(
-                viewerCount = stream.viewerCount,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp),
-            )
-
-            val uptime = remember(stream.startedAtIso) { formatUptime(stream.startedAtIso) }
-            if (uptime.isNotBlank() && !compact) {
-                MetaChip(
-                    text = uptime,
-                    backgroundColor = Color(0xB007080C),
-                    textColor = PulseColors.TextPrimary.copy(alpha = 0.9f),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp),
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = stream.cardThumbnailUrl(),
+                    contentDescription = stream.userName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xBD07080C)),
+                            )
+                        )
+                )
+
+                LivePill(
+                    viewerCount = stream.viewerCount,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(9.dp),
+                )
+
+                if (!badgeText.isNullOrBlank()) {
+                    MetaChip(
+                        text = badgeText,
+                        backgroundColor = Color(0xCC6D28D9),
+                        textColor = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(9.dp),
+                    )
+                }
+
+                val uptime = remember(stream.startedAtIso) { formatUptime(stream.startedAtIso) }
+                if (uptime.isNotBlank() && !compact) {
+                    MetaChip(
+                        text = uptime,
+                        backgroundColor = Color(0xB007080C),
+                        textColor = PulseColors.TextPrimary.copy(alpha = 0.9f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp),
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (stream.avatarUrl.isNotBlank() && !compact) {
                 AsyncImage(
@@ -154,7 +151,7 @@ fun StreamCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .padding(top = 2.dp)
-                        .size(30.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(PulseColors.SurfaceElevated),
                 )

@@ -15,10 +15,10 @@ import java.io.IOException
 import kotlin.random.Random
 
 @Serializable
-private data class GqlRequestBody(
+private data class GqlPersistedRequestBody(
     val operationName: String,
     val variables: GqlPlaybackVariables,
-    val query: String,
+    val extensions: GqlExtensions,
 )
 
 @Serializable
@@ -28,6 +28,18 @@ private data class GqlPlaybackVariables(
     val isVod: Boolean,
     val vodID: String,
     val playerType: String,
+    val platform: String = "web",
+)
+
+@Serializable
+private data class GqlExtensions(
+    val persistedQuery: GqlPersistedQuery,
+)
+
+@Serializable
+private data class GqlPersistedQuery(
+    val version: Int = 1,
+    val sha256Hash: String,
 )
 
 @Serializable
@@ -52,16 +64,17 @@ class TwitchStreamResolver(
 ) {
     companion object {
         private const val GQL_ENDPOINT = "https://gql.twitch.tv/gql"
-        // Public Twitch web player Client-ID used for PlaybackAccessToken resolution.
         private const val PUBLIC_WEB_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        private const val PLAYBACK_TOKEN_QUERY =
-            "query PlaybackAccessToken(\$login: String!, \$isLive: Boolean!, \$vodID: ID!, \$isVod: Boolean!, \$playerType: String!) {" +
-                " streamPlaybackAccessToken(channelName: \$login, params: {platform: \"web\", playerBackend: \"mediaplayer\", playerType: \$playerType}) @include(if: \$isLive) {" +
-                " value signature" +
-                " }" +
-                "}"
+        // Persisted query SHA-256 hashes for Twitch PlaybackAccessToken
+        private val PLAYBACK_TOKEN_HASHES = listOf(
+            "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9",
+            "0828119ded1c13477966434e15800ff57ddacf13ba1911c129dc2200705b0712",
+        )
+        private val PLAYER_TYPES = listOf("site", "embed")
     }
 
     suspend fun resolveLiveStream(
@@ -71,50 +84,92 @@ class TwitchStreamResolver(
         val cleanLogin = channelLogin.trim().lowercase()
         require(cleanLogin.isNotEmpty()) { "Channel login cannot be blank" }
 
-        val token = fetchAccessToken(cleanLogin, playerType = "embed")
-            ?: fetchAccessToken(cleanLogin, playerType = "site")
-            ?: throw IOException("Не удалось получить поток для канала $cleanLogin (возможно, стрим оффлайн)")
+        var lastHttpCode = 0
+        for (playerType in PLAYER_TYPES) {
+            val token = fetchAccessToken(cleanLogin, playerType) ?: continue
+            val seed = Random.nextInt(100_000, 9_999_999)
 
-        val playlistUrl = buildUsherPlaylistUrl(
-            channelLogin = cleanLogin,
-            tokenValue = token.value,
-            signature = token.signature,
-            lowLatencyEnabled = lowLatencyEnabled,
-            randomSeed = Random.nextInt(100_000, 9_999_999),
-        )
+            // Prefer Usher v2, fallback to v1 if needed
+            for (apiPath in listOf("api/v2/channel/hls", "api/channel/hls")) {
+                val url = buildUsherPlaylistUrl(
+                    channelLogin = cleanLogin,
+                    tokenValue = token.value,
+                    signature = token.signature,
+                    lowLatencyEnabled = lowLatencyEnabled,
+                    randomSeed = seed,
+                    apiPath = apiPath,
+                )
+                val status = probePlaylistStatus(url)
+                if (status == 200) {
+                    return@withContext ResolvedStream(
+                        channelLogin = cleanLogin,
+                        hlsPlaylistUrl = url,
+                        lowLatencyEnabled = lowLatencyEnabled,
+                    )
+                }
+                lastHttpCode = status
+                if (status == 404) {
+                    throw IOException("Канал $cleanLogin сейчас не в эфире")
+                }
+            }
+        }
 
-        ResolvedStream(
-            channelLogin = cleanLogin,
-            hlsPlaylistUrl = playlistUrl,
-            lowLatencyEnabled = lowLatencyEnabled,
-        )
+        val reason = when (lastHttpCode) {
+            403 -> "доступ к потоку ограничен Twitch (403)"
+            404 -> "канал сейчас не в эфире"
+            0 -> "не удалось получить токен воспроизведения"
+            else -> "ошибка сервера Twitch (HTTP $lastHttpCode)"
+        }
+        throw IOException("Не удалось запустить $cleanLogin: $reason")
     }
 
     private fun fetchAccessToken(channelLogin: String, playerType: String): PlaybackAccessTokenDto? {
-        val payload = GqlRequestBody(
-            operationName = "PlaybackAccessToken",
-            variables = GqlPlaybackVariables(
-                isLive = true,
-                login = channelLogin,
-                isVod = false,
-                vodID = "",
-                playerType = playerType,
-            ),
-            query = PLAYBACK_TOKEN_QUERY,
-        )
+        for (hash in PLAYBACK_TOKEN_HASHES) {
+            val payload = GqlPersistedRequestBody(
+                operationName = "PlaybackAccessToken",
+                variables = GqlPlaybackVariables(
+                    isLive = true,
+                    login = channelLogin,
+                    isVod = false,
+                    vodID = "",
+                    playerType = playerType,
+                    platform = "web",
+                ),
+                extensions = GqlExtensions(
+                    persistedQuery = GqlPersistedQuery(version = 1, sha256Hash = hash),
+                ),
+            )
 
-        val request = Request.Builder()
-            .url(GQL_ENDPOINT)
-            .header("Client-ID", PUBLIC_WEB_CLIENT_ID)
-            .header("Accept", "application/json")
-            .post(json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE))
-            .build()
+            val request = Request.Builder()
+                .url(GQL_ENDPOINT)
+                .header("Client-ID", PUBLIC_WEB_CLIENT_ID)
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+                .post(json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE))
+                .build()
 
-        httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
-            val raw = response.body?.string().orEmpty()
-            return parsePlaybackAccessToken(raw)
+            val token = runCatching {
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    parsePlaybackAccessToken(response.body?.string().orEmpty())
+                }
+            }.getOrNull()
+
+            if (token != null) return token
         }
+        return null
+    }
+
+    private fun probePlaylistStatus(playlistUrl: String): Int {
+        val request = Request.Builder()
+            .url(playlistUrl)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/x-mpegURL, application/vnd.apple.mpegurl, */*")
+            .get()
+            .build()
+        return runCatching {
+            httpClient.newCall(request).execute().use { it.code }
+        }.getOrDefault(0)
     }
 
     internal fun parsePlaybackAccessToken(rawJson: String): PlaybackAccessTokenDto? {
@@ -132,8 +187,9 @@ class TwitchStreamResolver(
         signature: String,
         lowLatencyEnabled: Boolean,
         randomSeed: Int,
+        apiPath: String = "api/v2/channel/hls",
     ): String {
-        val base = "https://usher.ttvnw.net/api/channel/hls/${channelLogin.lowercase()}.m3u8".toHttpUrl()
+        val base = "https://usher.ttvnw.net/$apiPath/${channelLogin.lowercase()}.m3u8".toHttpUrl()
         return base.newBuilder()
             .addQueryParameter("acmb", "e30=")
             .addQueryParameter("allow_source", "true")
@@ -141,10 +197,12 @@ class TwitchStreamResolver(
             .addQueryParameter("allow_spectre", "true")
             .addQueryParameter("fast_bread", lowLatencyEnabled.toString())
             .addQueryParameter("p", randomSeed.toString())
+            .addQueryParameter("platform", "web")
             .addQueryParameter("player_backend", "mediaplayer")
             .addQueryParameter("playlist_include_framerate", "true")
             .addQueryParameter("reassignments_supported", "true")
             .addQueryParameter("sig", signature)
+            .addQueryParameter("supported_codecs", "av1,h265,h264")
             .addQueryParameter("token", tokenValue)
             .build()
             .toString()

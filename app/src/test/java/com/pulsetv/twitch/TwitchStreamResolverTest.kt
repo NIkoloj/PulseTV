@@ -58,11 +58,12 @@ class TwitchStreamResolverTest {
             randomSeed = 123456,
         )
 
-        assertTrue(url.startsWith("https://usher.ttvnw.net/api/channel/hls/shroud.m3u8?"))
+        assertTrue(url.startsWith("https://usher.ttvnw.net/api/v2/channel/hls/shroud.m3u8?"))
         assertTrue(url.contains("allow_source=true"))
         assertTrue(url.contains("fast_bread=true"))
         assertTrue(url.contains("sig=deadbeef"))
         assertTrue(url.contains("p=123456"))
+        assertTrue(url.contains("supported_codecs="))
         assertTrue(url.contains("playlist_include_framerate=true"))
     }
 }

@@ -9,12 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,7 +73,10 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.pulsetv.twitch.domain.model.TwitchStream
@@ -618,36 +619,27 @@ private fun QualityChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-
-    val bg = when {
-        focused -> Color.White
-        selected -> PulseColors.Accent
-        else -> PulseColors.SurfaceElevated
-    }
-    val fg = when {
-        focused -> PulseColors.Background
-        else -> Color.White
-    }
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bg)
-            .border(1.dp, if (focused) Color.White else PulseColors.GlassBorder, RoundedCornerShape(999.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+    val pillShape = RoundedCornerShape(999.dp)
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape = pillShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) PulseColors.Accent else PulseColors.SurfaceElevated,
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = PulseColors.Background,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = pillShape),
+            focusedBorder = Border.None,
+        ),
     ) {
-        Text(
-            text = label,
-            color = fg,
-            style = MaterialTheme.typography.labelLarge,
-        )
+        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }

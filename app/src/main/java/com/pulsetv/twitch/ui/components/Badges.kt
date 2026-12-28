@@ -1,15 +1,8 @@
 package com.pulsetv.twitch.ui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -20,19 +13,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.pulsetv.twitch.domain.model.formatViewerCount
 import com.pulsetv.twitch.ui.theme.PulseColors
@@ -105,60 +98,45 @@ fun TvActionButton(
     icon: ImageVector? = null,
     primary: Boolean = false,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "btnScale",
-    )
-
-    val bgColor = when {
-        focused -> Color.White
-        primary -> PulseColors.Accent
-        else -> PulseColors.SurfaceElevated
-    }
-    val fgColor = when {
-        focused -> PulseColors.Background
-        else -> PulseColors.TextPrimary
-    }
-
-    Row(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(999.dp))
-            .background(bgColor)
-            .border(
-                width = if (focused) 0.dp else 1.dp,
-                color = if (primary) Color.Transparent else PulseColors.GlassBorder,
-                shape = RoundedCornerShape(999.dp),
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource)
-            .padding(horizontal = 20.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val pillShape = RoundedCornerShape(999.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(shape = pillShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (primary) PulseColors.Accent else PulseColors.SurfaceElevated,
+            contentColor = PulseColors.TextPrimary,
+            focusedContainerColor = Color.White,
+            focusedContentColor = PulseColors.Background,
+            pressedContainerColor = Color(0xFFE2E8F0),
+            pressedContentColor = PulseColors.Background,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, if (primary) Color.Transparent else PulseColors.GlassBorder),
+                shape = pillShape,
+            ),
+            focusedBorder = Border.None,
+        ),
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = fgColor,
-                modifier = Modifier.size(18.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
             )
-            Spacer(modifier = Modifier.width(8.dp))
         }
-        Text(
-            text = text,
-            color = fgColor,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
     }
 }

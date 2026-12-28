@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,10 +13,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pulsetv.twitch.data.update.AppReleaseInfo
+import com.pulsetv.twitch.data.update.UpdateCheckResult
 import com.pulsetv.twitch.di.AppContainer
 import com.pulsetv.twitch.domain.model.AuthSession
 import com.pulsetv.twitch.domain.model.PlayerPreferences
@@ -34,6 +38,7 @@ import com.pulsetv.twitch.ui.search.SearchScreen
 import com.pulsetv.twitch.ui.search.SearchViewModel
 import com.pulsetv.twitch.ui.settings.SettingsOverlay
 import com.pulsetv.twitch.ui.theme.PulseColors
+import com.pulsetv.twitch.ui.update.UpdateOverlay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -51,11 +56,62 @@ fun PulseTvRoot(container: AppContainer) {
     val preferences by container.repository.preferencesFlow
         .collectAsStateWithLifecycle(initialValue = PlayerPreferences())
 
-    var selectedTab by remember { mutableStateOf(TopTab.FOLLOWING) }
+    var selectedTab by remember { mutableStateOf(TopTab.HOME) }
     var activeStream by remember { mutableStateOf<TwitchStream?>(null) }
     var showSettings by remember { mutableStateOf(false) }
 
+    var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateStatusLabel by remember {
+        mutableStateOf(
+            if (container.appUpdater.isConfigured) "Проверить" else "Не настроен GITHUB_REPO"
+        )
+    }
+
+    val navFocusRequester = remember { FocusRequester() }
+    val homeContentFocus = remember { FocusRequester() }
+    val browseContentFocus = remember { FocusRequester() }
+    val searchContentFocus = remember { FocusRequester() }
+
+    val activeContentFocus = when (selectedTab) {
+        TopTab.HOME -> homeContentFocus
+        TopTab.BROWSE -> browseContentFocus
+        TopTab.SEARCH -> searchContentFocus
+    }
+
     val coroutineScope = rememberCoroutineScope()
+
+    fun checkForUpdates(openDialogIfFound: Boolean) {
+        coroutineScope.launch {
+            updateStatusLabel = "Проверяем…"
+            when (val res = container.appUpdater.checkForUpdate()) {
+                UpdateCheckResult.NotConfigured -> {
+                    updateStatusLabel = "Укажите GITHUB_REPO"
+                }
+                UpdateCheckResult.UpToDate -> {
+                    updateStatusLabel = "Актуальная версия"
+                }
+                is UpdateCheckResult.UpdateAvailable -> {
+                    availableRelease = res.release
+                    updateStatusLabel = "Доступна ${res.release.tagName}"
+                    if (openDialogIfFound) {
+                        showSettings = false
+                        showUpdateDialog = true
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    updateStatusLabel = "Ошибка проверки"
+                }
+            }
+        }
+    }
+
+    // Silent background check for GitHub Releases OTA update on launch
+    LaunchedEffect(Unit) {
+        if (container.appUpdater.isConfigured) {
+            checkForUpdates(openDialogIfFound = false)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -77,17 +133,6 @@ fun PulseTvRoot(container: AppContainer) {
                         factory = simpleFactory { LoginViewModel(container.repository) },
                     )
                     LoginScreen(viewModel = loginViewModel)
-                } else if (activeStream != null) {
-                    val stream = activeStream!!
-                    val playerViewModel: PlayerViewModel = viewModel(
-                        key = "player_${stream.userLogin}",
-                        factory = simpleFactory { PlayerViewModel(stream, container.repository) },
-                    )
-                    PlayerScreen(
-                        viewModel = playerViewModel,
-                        httpClient = container.httpClient,
-                        onBack = { activeStream = null },
-                    )
                 } else {
                     val homeViewModel: HomeViewModel = viewModel(
                         key = "home_${session.user.id}",
@@ -102,63 +147,105 @@ fun PulseTvRoot(container: AppContainer) {
                         factory = simpleFactory { SearchViewModel(container.repository) },
                     )
 
-                    BackHandler(enabled = showSettings || selectedTab != TopTab.FOLLOWING) {
-                        when {
-                            showSettings -> showSettings = false
-                            selectedTab != TopTab.FOLLOWING -> selectedTab = TopTab.FOLLOWING
-                        }
-                    }
-
-                    when (selectedTab) {
-                        TopTab.FOLLOWING -> HomeScreen(
-                            viewModel = homeViewModel,
-                            onStreamSelected = { activeStream = it },
-                            onNavigateToBrowse = { selectedTab = TopTab.BROWSE },
+                    if (activeStream != null) {
+                        val stream = activeStream!!
+                        val playerViewModel: PlayerViewModel = viewModel(
+                            key = "player_${stream.userLogin}",
+                            factory = simpleFactory { PlayerViewModel(stream, container.repository) },
                         )
-
-                        TopTab.BROWSE -> BrowseScreen(
-                            viewModel = browseViewModel,
-                            onStreamSelected = { activeStream = it },
+                        PlayerScreen(
+                            viewModel = playerViewModel,
+                            httpClient = container.httpClient,
+                            onBack = {
+                                activeStream = null
+                                // Refresh Home silently so newly watched channels update watch history
+                                homeViewModel.refresh(silent = true)
+                            },
                         )
-
-                        TopTab.SEARCH -> SearchScreen(
-                            viewModel = searchViewModel,
-                            onStreamSelected = { activeStream = it },
-                        )
-                    }
-
-                    // Apple TV+ Floating Top Navigation Bar overlaid cleanly
-                    TopNavBar(
-                        selectedTab = selectedTab,
-                        user = session.user,
-                        onSelectTab = { selectedTab = it },
-                        onRefreshClick = {
-                            when (selectedTab) {
-                                TopTab.FOLLOWING -> homeViewModel.refresh()
-                                TopTab.BROWSE -> browseViewModel.refresh()
-                                TopTab.SEARCH -> searchViewModel.clearQuery()
+                    } else {
+                        BackHandler(enabled = showUpdateDialog || showSettings || selectedTab != TopTab.HOME) {
+                            when {
+                                showUpdateDialog -> showUpdateDialog = false
+                                showSettings -> showSettings = false
+                                selectedTab != TopTab.HOME -> selectedTab = TopTab.HOME
                             }
-                        },
-                        onSettingsClick = { showSettings = true },
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
+                        }
 
-                    if (showSettings) {
-                        SettingsOverlay(
+                        when (selectedTab) {
+                            TopTab.HOME -> HomeScreen(
+                                viewModel = homeViewModel,
+                                contentFocusRequester = homeContentFocus,
+                                navFocusRequester = navFocusRequester,
+                                onStreamSelected = { activeStream = it },
+                                onNavigateToBrowse = { selectedTab = TopTab.BROWSE },
+                            )
+
+                            TopTab.BROWSE -> BrowseScreen(
+                                viewModel = browseViewModel,
+                                contentFocusRequester = browseContentFocus,
+                                navFocusRequester = navFocusRequester,
+                                onStreamSelected = { activeStream = it },
+                            )
+
+                            TopTab.SEARCH -> SearchScreen(
+                                viewModel = searchViewModel,
+                                contentFocusRequester = searchContentFocus,
+                                navFocusRequester = navFocusRequester,
+                                onStreamSelected = { activeStream = it },
+                            )
+                        }
+
+                        TopNavBar(
+                            selectedTab = selectedTab,
                             user = session.user,
-                            preferences = preferences,
-                            onSelectQuality = { quality ->
-                                coroutineScope.launch { container.repository.setQualityPreference(quality) }
+                            updateAvailableVersion = availableRelease?.tagName,
+                            navFocusRequester = navFocusRequester,
+                            contentFocusRequester = activeContentFocus,
+                            onSelectTab = { selectedTab = it },
+                            onRefreshClick = {
+                                when (selectedTab) {
+                                    TopTab.HOME -> homeViewModel.refresh()
+                                    TopTab.BROWSE -> browseViewModel.refresh()
+                                    TopTab.SEARCH -> searchViewModel.clearQuery()
+                                }
                             },
-                            onToggleLowLatency = { enabled ->
-                                coroutineScope.launch { container.repository.setLowLatencyEnabled(enabled) }
+                            onUpdateClick = {
+                                if (availableRelease != null) {
+                                    showUpdateDialog = true
+                                }
                             },
-                            onLogout = {
-                                showSettings = false
-                                coroutineScope.launch { container.repository.logout() }
-                            },
-                            onDismiss = { showSettings = false },
+                            onSettingsClick = { showSettings = true },
+                            modifier = Modifier.align(Alignment.TopCenter),
                         )
+
+                        if (showSettings) {
+                            SettingsOverlay(
+                                user = session.user,
+                                preferences = preferences,
+                                updateStatusLabel = updateStatusLabel,
+                                onSelectQuality = { quality ->
+                                    coroutineScope.launch { container.repository.setQualityPreference(quality) }
+                                },
+                                onToggleLowLatency = { enabled ->
+                                    coroutineScope.launch { container.repository.setLowLatencyEnabled(enabled) }
+                                },
+                                onCheckUpdates = { checkForUpdates(openDialogIfFound = true) },
+                                onLogout = {
+                                    showSettings = false
+                                    coroutineScope.launch { container.repository.logout() }
+                                },
+                                onDismiss = { showSettings = false },
+                            )
+                        }
+
+                        val releaseToShow = availableRelease
+                        if (showUpdateDialog && releaseToShow != null) {
+                            UpdateOverlay(
+                                release = releaseToShow,
+                                updater = container.appUpdater,
+                                onDismiss = { showUpdateDialog = false },
+                            )
+                        }
                     }
                 }
             }

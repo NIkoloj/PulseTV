@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,15 +36,16 @@ fun HeroShowcase(
     stream: TwitchStream?,
     modifier: Modifier = Modifier,
 ) {
+    // 242.dp = ~45% of 1080p Android TV logical height (540dp), leaving full room for the first row of cards!
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(315.dp)
+            .height(242.dp)
             .background(PulseColors.Background),
     ) {
         Crossfade(
             targetState = stream,
-            animationSpec = tween(durationMillis = 280),
+            animationSpec = tween(durationMillis = 260),
             label = "heroBackdrop",
         ) { target ->
             if (target != null) {
@@ -75,8 +75,8 @@ fun HeroShowcase(
                 .background(
                     Brush.horizontalGradient(
                         0.0f to PulseColors.Background.copy(alpha = 0.96f),
-                        0.42f to PulseColors.Background.copy(alpha = 0.72f),
-                        0.72f to PulseColors.Background.copy(alpha = 0.18f),
+                        0.44f to PulseColors.Background.copy(alpha = 0.72f),
+                        0.74f to PulseColors.Background.copy(alpha = 0.16f),
                         1.0f to Color.Transparent,
                     )
                 )
@@ -86,7 +86,7 @@ fun HeroShowcase(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(100.dp)
+                .height(82.dp)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
@@ -101,7 +101,7 @@ fun HeroShowcase(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp)
+                .height(110.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
@@ -119,9 +119,9 @@ fun HeroShowcase(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 52.dp, bottom = 22.dp, end = 48.dp)
+                    .padding(start = 48.dp, bottom = 14.dp, end = 48.dp)
                     .widthIn(max = 620.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -141,7 +141,7 @@ fun HeroShowcase(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (stream.avatarUrl.isNotBlank()) {
                         AsyncImage(
@@ -149,7 +149,7 @@ fun HeroShowcase(
                             contentDescription = stream.userName,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(PulseColors.SurfaceElevated),
                         )
@@ -157,7 +157,7 @@ fun HeroShowcase(
                     Text(
                         text = stream.userName,
                         color = PulseColors.TextPrimary,
-                        style = MaterialTheme.typography.displayMedium,
+                        style = MaterialTheme.typography.headlineLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -166,17 +166,9 @@ fun HeroShowcase(
                 Text(
                     text = stream.title.ifBlank { "Прямой эфир" },
                     color = PulseColors.TextPrimary.copy(alpha = 0.86f),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Нажмите OK на карточке, чтобы открыть стрим мгновенно",
-                    color = PulseColors.TextMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
                 )
             }
         }

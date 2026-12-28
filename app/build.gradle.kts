@@ -21,6 +21,12 @@ val twitchClientId: String = (
         ?: ""
 ).trim()
 
+val githubRepo: String = (
+    localProps.getProperty("GITHUB_REPO")
+        ?: System.getenv("GITHUB_REPO")
+        ?: ""
+).trim()
+
 android {
     namespace = "com.pulsetv.twitch"
     compileSdk {
@@ -33,10 +39,11 @@ android {
         applicationId = "com.pulsetv.twitch"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         buildConfigField("String", "TWITCH_CLIENT_ID", "\"${twitchClientId.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "GITHUB_REPO", "\"${githubRepo.replace("\"", "\\\"")}\"")
     }
 
     buildTypes {

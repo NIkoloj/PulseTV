@@ -1,11 +1,8 @@
 package com.pulsetv.twitch.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,19 +20,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.pulsetv.twitch.BuildConfig
 import com.pulsetv.twitch.domain.model.PlayerPreferences
 import com.pulsetv.twitch.domain.model.QualityPreference
 import com.pulsetv.twitch.domain.model.UserProfile
@@ -46,31 +50,39 @@ import com.pulsetv.twitch.ui.theme.PulseColors
 fun SettingsOverlay(
     user: UserProfile?,
     preferences: PlayerPreferences,
+    updateStatusLabel: String,
     onSelectQuality: (QualityPreference) -> Unit,
     onToggleLowLatency: (Boolean) -> Unit,
+    onCheckUpdates: () -> Unit,
     onLogout: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val firstItemFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { firstItemFocus.requestFocus() }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xB8040509)),
+            .background(Color(0xC2040509)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 600.dp)
-                .fillMaxWidth(0.68f)
+                .widthIn(max = 620.dp)
+                .fillMaxWidth(0.70f)
                 .clip(RoundedCornerShape(26.dp))
                 .background(PulseColors.Surface)
                 .border(1.dp, PulseColors.GlassBorder, RoundedCornerShape(26.dp))
-                .padding(36.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+                .padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // User Header
+            // User Header + Version
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (!user?.avatarUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -78,7 +90,7 @@ fun SettingsOverlay(
                         contentDescription = user?.displayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(50.dp)
                             .clip(CircleShape)
                             .background(PulseColors.SurfaceElevated),
                     )
@@ -97,23 +109,27 @@ fun SettingsOverlay(
                         )
                     }
                 }
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    color = PulseColors.TextMuted,
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
 
             // Default Quality Selection
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
                     text = "Качество видео по умолчанию",
                     color = PulseColors.TextSecondary,
                     style = MaterialTheme.typography.labelLarge,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QualityPreference.entries.forEach { option ->
-                        SettingsChoiceRow(
-                            label = option.label,
-                            selected = preferences.qualityPreference == option,
-                            onClick = { onSelectQuality(option) },
-                        )
-                    }
+                QualityPreference.entries.forEachIndexed { idx, option ->
+                    SettingsChoiceRow(
+                        label = option.label,
+                        selected = preferences.qualityPreference == option,
+                        onClick = { onSelectQuality(option) },
+                        modifier = if (idx == 0) Modifier.focusRequester(firstItemFocus) else Modifier,
+                    )
                 }
             }
 
@@ -125,7 +141,15 @@ fun SettingsOverlay(
                 onClick = { onToggleLowLatency(!preferences.lowLatencyEnabled) },
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // OTA Update Check Row
+            SettingsChoiceRow(
+                label = "Обновления по воздуху (GitHub)",
+                selected = false,
+                trailingText = updateStatusLabel,
+                onClick = onCheckUpdates,
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -133,16 +157,23 @@ fun SettingsOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TvActionButton(
-                    text = "Выйти из аккаунта",
+                    text = "Выйти",
                     icon = Icons.AutoMirrored.Rounded.Logout,
                     onClick = onLogout,
                 )
-                TvActionButton(
-                    text = "Готово",
-                    icon = Icons.Rounded.Close,
-                    primary = true,
-                    onClick = onDismiss,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvActionButton(
+                        text = "Проверить",
+                        icon = Icons.Rounded.SystemUpdate,
+                        onClick = onCheckUpdates,
+                    )
+                    TvActionButton(
+                        text = "Готово",
+                        icon = Icons.Rounded.Close,
+                        primary = true,
+                        onClick = onDismiss,
+                    )
+                }
             }
         }
     }
@@ -153,56 +184,52 @@ private fun SettingsChoiceRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     trailingText: String? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-
-    val bg = when {
-        focused -> Color.White
-        selected -> PulseColors.SurfaceElevated
-        else -> Color(0xFF0C0E16)
-    }
-    val fg = if (focused) PulseColors.Background else PulseColors.TextPrimary
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(
-                width = 1.dp,
-                color = if (selected && !focused) PulseColors.Accent else PulseColors.GlassBorder,
-                shape = RoundedCornerShape(12.dp),
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = ClickableSurfaceDefaults.shape(shape = shape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) PulseColors.SurfaceElevated else Color(0xFF0C0E16),
+            contentColor = PulseColors.TextPrimary,
+            focusedContainerColor = Color.White,
+            focusedContentColor = PulseColors.Background,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                BorderStroke(1.dp, if (selected) PulseColors.Accent else PulseColors.GlassBorder),
+                shape = shape,
+            ),
+            focusedBorder = Border.None,
+        ),
     ) {
-        Text(
-            text = label,
-            color = fg,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        if (trailingText != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Text(
-                text = trailingText,
-                color = if (focused) PulseColors.Background else if (selected) PulseColors.Success else PulseColors.TextMuted,
-                style = MaterialTheme.typography.labelLarge,
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
             )
-        } else if (selected) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = if (focused) PulseColors.Background else PulseColors.AccentSoft,
-                modifier = Modifier.size(18.dp),
-            )
+            if (trailingText != null) {
+                Text(
+                    text = trailingText,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            } else if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

@@ -1,6 +1,9 @@
-# Copy this file to local.properties and fill in your Android SDK path and Twitch Client ID.
+# Copy this file to local.properties and fill in your Android SDK path, Twitch Client ID, and optional GitHub repo for OTA updates.
 # 1. Go to https://dev.twitch.tv/console/apps
 # 2. Register an Application (OAuth Redirect URL: http://localhost, Category: Application Integration, Client Type: Public)
 # 3. Copy the Client ID below.
 sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
 TWITCH_CLIENT_ID=your_twitch_client_id_here
+
+# Optional: GitHub repo ("owner/repo") for in-app OTA updates via GitHub Releases (e.g. NIkoloj/PulseTV)
+GITHUB_REPO=

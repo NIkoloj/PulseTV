@@ -7,6 +7,7 @@ import com.pulsetv.twitch.data.auth.AuthStore
 import com.pulsetv.twitch.data.auth.TwitchAuthService
 import com.pulsetv.twitch.data.repository.TwitchRepository
 import com.pulsetv.twitch.data.stream.TwitchStreamResolver
+import com.pulsetv.twitch.data.update.AppUpdater
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -27,7 +28,10 @@ class AppContainer(context: Context) {
         .retryOnConnectionFailure(true)
         .build()
 
-    val authStore: AuthStore = AuthStore(context.applicationContext)
+    val authStore: AuthStore = AuthStore(
+        context = context.applicationContext,
+        json = json,
+    )
 
     val authService: TwitchAuthService = TwitchAuthService(
         httpClient = httpClient,
@@ -51,5 +55,12 @@ class AppContainer(context: Context) {
         authService = authService,
         apiClient = apiClient,
         streamResolver = streamResolver,
+    )
+
+    val appUpdater: AppUpdater = AppUpdater(
+        httpClient = httpClient,
+        json = json,
+        githubRepo = BuildConfig.GITHUB_REPO,
+        currentVersion = BuildConfig.VERSION_NAME,
     )
 }

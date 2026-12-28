@@ -11,14 +11,21 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.pulsetv.twitch.domain.model.AuthSession
 import com.pulsetv.twitch.domain.model.PlayerPreferences
 import com.pulsetv.twitch.domain.model.QualityPreference
+import com.pulsetv.twitch.domain.model.TwitchStream
 import com.pulsetv.twitch.domain.model.UserProfile
+import com.pulsetv.twitch.domain.model.WatchedChannel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.pulseDataStore: DataStore<Preferences> by preferencesDataStore(name = "pulsetv_store")
 
-class AuthStore(private val context: Context) {
+class AuthStore(
+    private val context: Context,
+    private val json: Json,
+) {
 
     private object Keys {
         val ACCESS_TOKEN = stringPreferencesKey("access_token")
@@ -30,6 +37,7 @@ class AuthStore(private val context: Context) {
         val USER_AVATAR = stringPreferencesKey("user_avatar")
         val QUALITY_PREF = stringPreferencesKey("quality_pref")
         val LOW_LATENCY = booleanPreferencesKey("low_latency")
+        val WATCH_HISTORY = stringPreferencesKey("watch_history_v1")
     }
 
     val sessionFlow: Flow<AuthSession?> = context.pulseDataStore.data.map { prefs ->
@@ -63,9 +71,15 @@ class AuthStore(private val context: Context) {
         )
     }
 
+    val watchHistoryFlow: Flow<List<WatchedChannel>> = context.pulseDataStore.data.map { prefs ->
+        decodeHistory(prefs[Keys.WATCH_HISTORY].orEmpty())
+    }
+
     suspend fun currentSession(): AuthSession? = sessionFlow.first()
 
     suspend fun currentPreferences(): PlayerPreferences = preferencesFlow.first()
+
+    suspend fun currentWatchHistory(): List<WatchedChannel> = watchHistoryFlow.first()
 
     suspend fun saveSession(session: AuthSession) {
         context.pulseDataStore.edit { prefs ->
@@ -111,5 +125,45 @@ class AuthStore(private val context: Context) {
         context.pulseDataStore.edit { prefs ->
             prefs[Keys.LOW_LATENCY] = enabled
         }
+    }
+
+    suspend fun recordChannelWatch(stream: TwitchStream, nowMs: Long = System.currentTimeMillis()) {
+        val login = stream.userLogin.trim().lowercase()
+        if (login.isBlank()) return
+        context.pulseDataStore.edit { prefs ->
+            val current = decodeHistory(prefs[Keys.WATCH_HISTORY].orEmpty()).toMutableList()
+            val idx = current.indexOfFirst { it.userLogin.equals(login, ignoreCase = true) }
+            val updated = if (idx >= 0) {
+                val prev = current.removeAt(idx)
+                prev.copy(
+                    userId = stream.userId.ifBlank { prev.userId },
+                    displayName = stream.userName.ifBlank { prev.displayName },
+                    avatarUrl = stream.avatarUrl.ifBlank { prev.avatarUrl },
+                    watchCount = prev.watchCount + 1,
+                    lastWatchedMs = nowMs,
+                )
+            } else {
+                WatchedChannel(
+                    userId = stream.userId,
+                    userLogin = login,
+                    displayName = stream.userName.ifBlank { login },
+                    avatarUrl = stream.avatarUrl,
+                    watchCount = 1,
+                    lastWatchedMs = nowMs,
+                )
+            }
+            current.add(0, updated)
+            val trimmed = current
+                .sortedWith(compareByDescending<WatchedChannel> { it.watchCount }.thenByDescending { it.lastWatchedMs })
+                .take(40)
+            prefs[Keys.WATCH_HISTORY] = json.encodeToString(trimmed)
+        }
+    }
+
+    private fun decodeHistory(raw: String): List<WatchedChannel> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            json.decodeFromString<List<WatchedChannel>>(raw)
+        }.getOrDefault(emptyList())
     }
 }
