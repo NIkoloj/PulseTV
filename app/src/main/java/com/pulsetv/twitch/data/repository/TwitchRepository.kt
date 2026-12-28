@@ -1,0 +1,255 @@
+package com.pulsetv.twitch.data.repository
+
+import com.pulsetv.twitch.data.api.HelixStreamDto
+import com.pulsetv.twitch.data.api.TwitchApiClient
+import com.pulsetv.twitch.data.api.UnauthorizedException
+import com.pulsetv.twitch.data.auth.AuthStore
+import com.pulsetv.twitch.data.auth.DevicePollResult
+import com.pulsetv.twitch.data.auth.TwitchAuthService
+import com.pulsetv.twitch.data.stream.TwitchStreamResolver
+import com.pulsetv.twitch.domain.model.AuthSession
+import com.pulsetv.twitch.domain.model.DeviceCodeInfo
+import com.pulsetv.twitch.domain.model.FollowedChannel
+import com.pulsetv.twitch.domain.model.PlayerPreferences
+import com.pulsetv.twitch.domain.model.QualityPreference
+import com.pulsetv.twitch.domain.model.ResolvedStream
+import com.pulsetv.twitch.domain.model.SearchChannelResult
+import com.pulsetv.twitch.domain.model.TwitchGame
+import com.pulsetv.twitch.domain.model.TwitchStream
+import com.pulsetv.twitch.domain.model.UserProfile
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+data class FollowingFeed(
+    val liveStreams: List<TwitchStream>,
+    val offlineChannels: List<FollowedChannel>,
+)
+
+class TwitchRepository(
+    private val clientId: String,
+    private val authStore: AuthStore,
+    private val authService: TwitchAuthService,
+    private val apiClient: TwitchApiClient,
+    private val streamResolver: TwitchStreamResolver,
+) {
+    val hasClientId: Boolean get() = clientId.isNotBlank()
+
+    val sessionFlow: Flow<AuthSession?> = authStore.sessionFlow
+    val preferencesFlow: Flow<PlayerPreferences> = authStore.preferencesFlow
+
+    private val _liveFollowedCache = MutableStateFlow<List<TwitchStream>>(emptyList())
+    val liveFollowedCache: StateFlow<List<TwitchStream>> = _liveFollowedCache.asStateFlow()
+
+    private val avatarCache = ConcurrentHashMap<String, String>()
+    private val refreshMutex = Mutex()
+
+    suspend fun requestDeviceCode(): DeviceCodeInfo {
+        check(hasClientId) { "TWITCH_CLIENT_ID не задан в local.properties" }
+        return authService.requestDeviceCode(clientId)
+    }
+
+    suspend fun pollDeviceLogin(deviceCode: String): DevicePollResult {
+        check(hasClientId) { "TWITCH_CLIENT_ID не задан в local.properties" }
+        val result = authService.pollDeviceToken(clientId, deviceCode)
+        if (result is DevicePollResult.Authorized) {
+            val token = result.token
+            val userDto = apiClient.getCurrentUser(token.accessToken)
+            val expiresAt = System.currentTimeMillis() + (token.expiresIn * 1000L)
+            val session = AuthSession(
+                accessToken = token.accessToken,
+                refreshToken = token.refreshToken,
+                expiresAtEpochMs = expiresAt,
+                user = UserProfile(
+                    id = userDto.id,
+                    login = userDto.login,
+                    displayName = userDto.displayName,
+                    avatarUrl = userDto.profileImageUrl,
+                ),
+            )
+            authStore.saveSession(session)
+        }
+        return result
+    }
+
+    suspend fun logout() {
+        val current = authStore.currentSession()
+        authStore.clearSession()
+        _liveFollowedCache.value = emptyList()
+        if (current != null && hasClientId) {
+            authService.revokeToken(clientId, current.accessToken)
+        }
+    }
+
+    suspend fun setQualityPreference(quality: QualityPreference) =
+        authStore.setQualityPreference(quality)
+
+    suspend fun setLowLatencyEnabled(enabled: Boolean) =
+        authStore.setLowLatencyEnabled(enabled)
+
+    suspend fun loadFollowingFeed(): FollowingFeed = withValidSession { session ->
+        coroutineScope {
+            val liveDeferred = async {
+                apiClient.getFollowedLiveStreams(session.accessToken, session.user.id)
+            }
+            val followedDeferred = async {
+                apiClient.getFollowedChannels(session.accessToken, session.user.id)
+            }
+
+            val liveDtos = liveDeferred.await()
+            val followedDtos = followedDeferred.await()
+
+            val liveIds = liveDtos.map { it.userId }.toSet()
+            val allNeededIds = (liveDtos.map { it.userId } + followedDtos.map { it.broadcasterId }).distinct()
+            ensureAvatarsCached(session.accessToken, allNeededIds)
+
+            val liveStreams = liveDtos
+                .sortedByDescending { it.viewerCount }
+                .map { it.toDomain(avatarCache[it.userId].orEmpty()) }
+
+            val offlineChannels = followedDtos
+                .filter { it.broadcasterId !in liveIds }
+                .map { dto ->
+                    FollowedChannel(
+                        broadcasterId = dto.broadcasterId,
+                        broadcasterLogin = dto.broadcasterLogin,
+                        broadcasterName = dto.broadcasterName,
+                        avatarUrl = avatarCache[dto.broadcasterId].orEmpty(),
+                        isLive = false,
+                    )
+                }
+
+            _liveFollowedCache.value = liveStreams
+            FollowingFeed(
+                liveStreams = liveStreams,
+                offlineChannels = offlineChannels,
+            )
+        }
+    }
+
+    suspend fun loadTopGames(): List<TwitchGame> = withValidSession { session ->
+        apiClient.getTopGames(session.accessToken).map { dto ->
+            TwitchGame(
+                id = dto.id,
+                name = dto.name,
+                boxArtUrlTemplate = dto.boxArtUrl,
+            )
+        }
+    }
+
+    suspend fun loadTopStreams(gameId: String? = null): List<TwitchStream> = withValidSession { session ->
+        val dtos = apiClient.getTopStreams(session.accessToken, gameId = gameId)
+        ensureAvatarsCached(session.accessToken, dtos.map { it.userId })
+        dtos.map { it.toDomain(avatarCache[it.userId].orEmpty()) }
+    }
+
+    suspend fun searchChannels(query: String): List<SearchChannelResult> = withValidSession { session ->
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return@withValidSession emptyList()
+        apiClient.searchChannels(session.accessToken, query = trimmed)
+            .sortedByDescending { it.isLive }
+            .map { dto ->
+                SearchChannelResult(
+                    id = dto.id,
+                    broadcasterLogin = dto.broadcasterLogin,
+                    displayName = dto.displayName,
+                    gameName = dto.gameName,
+                    title = dto.title,
+                    isLive = dto.isLive,
+                    avatarUrl = dto.thumbnailUrl,
+                )
+            }
+    }
+
+    suspend fun resolveLiveStream(channelLogin: String): ResolvedStream {
+        val prefs = authStore.currentPreferences()
+        return streamResolver.resolveLiveStream(
+            channelLogin = channelLogin,
+            lowLatencyEnabled = prefs.lowLatencyEnabled,
+        )
+    }
+
+    private suspend fun ensureAvatarsCached(accessToken: String, userIds: List<String>) {
+        val missing = userIds.distinct().filter { !avatarCache.containsKey(it) }
+        if (missing.isEmpty()) return
+        runCatching {
+            val users = apiClient.getUsersByIds(accessToken, missing)
+            users.forEach { user ->
+                avatarCache[user.id] = user.profileImageUrl
+            }
+        }
+    }
+
+    private suspend fun <T> withValidSession(block: suspend (AuthSession) -> T): T {
+        val current = authStore.currentSession()
+            ?: throw UnauthorizedException("Сессия Twitch отсутствует")
+
+        val activeSession = if (shouldProactivelyRefresh(current)) {
+            refreshSession(current) ?: current
+        } else {
+            current
+        }
+
+        return try {
+            block(activeSession)
+        } catch (_: UnauthorizedException) {
+            val refreshed = refreshSession(activeSession)
+            if (refreshed != null) {
+                block(refreshed)
+            } else {
+                authStore.clearSession()
+                throw UnauthorizedException("Сессия истекла. Войдите снова.")
+            }
+        }
+    }
+
+    private fun shouldProactivelyRefresh(session: AuthSession): Boolean {
+        if (session.refreshToken.isBlank() || session.expiresAtEpochMs <= 0L) return false
+        return System.currentTimeMillis() + 60_000L >= session.expiresAtEpochMs
+    }
+
+    private suspend fun refreshSession(stale: AuthSession): AuthSession? = refreshMutex.withLock {
+        val latest = authStore.currentSession() ?: return null
+        if (latest.accessToken != stale.accessToken) {
+            return latest
+        }
+        if (latest.refreshToken.isBlank() || !hasClientId) return null
+        return try {
+            val refreshed = authService.refreshAccessToken(clientId, latest.refreshToken)
+            val newExpiry = System.currentTimeMillis() + (refreshed.expiresIn * 1000L)
+            authStore.updateTokens(
+                accessToken = refreshed.accessToken,
+                refreshToken = refreshed.refreshToken,
+                expiresAtEpochMs = newExpiry,
+            )
+            latest.copy(
+                accessToken = refreshed.accessToken,
+                refreshToken = refreshed.refreshToken.ifBlank { latest.refreshToken },
+                expiresAtEpochMs = newExpiry,
+            )
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun HelixStreamDto.toDomain(avatarUrl: String): TwitchStream = TwitchStream(
+        id = id,
+        userId = userId,
+        userLogin = userLogin,
+        userName = userName,
+        gameId = gameId,
+        gameName = gameName,
+        title = title,
+        viewerCount = viewerCount,
+        startedAtIso = startedAt,
+        thumbnailUrlTemplate = thumbnailUrl,
+        avatarUrl = avatarUrl,
+    )
+}
