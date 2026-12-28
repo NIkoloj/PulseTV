@@ -61,6 +61,7 @@ internal data class PlaybackAccessTokenDto(
 class TwitchStreamResolver(
     private val httpClient: OkHttpClient,
     private val json: Json,
+    private val supportedCodecsProvider: () -> String = { "av1,h265,h264" },
 ) {
     companion object {
         private const val GQL_ENDPOINT = "https://gql.twitch.tv/gql"
@@ -74,22 +75,36 @@ class TwitchStreamResolver(
             "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9",
             "0828119ded1c13477966434e15800ff57ddacf13ba1911c129dc2200705b0712",
         )
-        private val PLAYER_TYPES = listOf("embed", "site")
     }
 
     suspend fun resolveLiveStream(
         channelLogin: String,
         lowLatencyEnabled: Boolean = true,
+        webAuthToken: String? = null,
     ): ResolvedStream = withContext(Dispatchers.IO) {
         val cleanLogin = channelLogin.trim().lowercase()
         require(cleanLogin.isNotEmpty()) { "Channel login cannot be blank" }
 
+        val codecs = supportedCodecsProvider().ifBlank { "h264" }
+        val cleanWebToken = webAuthToken?.trim()?.takeIf { it.isNotBlank() }
+
+        // When signed in with Twitch web session, try authenticated "site" first to unlock 1440p/4K + Turbo/Sub.
+        // Always include anonymous fallback so an expired cookie never blocks playback.
+        val attempts: List<Pair<String, String?>> = buildList {
+            if (cleanWebToken != null) {
+                add("site" to cleanWebToken)
+                add("embed" to cleanWebToken)
+            }
+            add("embed" to null)
+            add("site" to null)
+        }
+
         var lastHttpCode = 0
-        for (playerType in PLAYER_TYPES) {
-            val token = fetchAccessToken(cleanLogin, playerType) ?: continue
+        for ((playerType, authToken) in attempts) {
+            val token = fetchAccessToken(cleanLogin, playerType, authToken) ?: continue
             val seed = Random.nextInt(100_000, 9_999_999)
 
-            // Prefer Usher v2, fallback to v1 if needed
+            // Prefer official Twitch Usher v2, fallback to v1 if needed
             for (apiPath in listOf("api/v2/channel/hls", "api/channel/hls")) {
                 val url = buildUsherPlaylistUrl(
                     channelLogin = cleanLogin,
@@ -98,6 +113,7 @@ class TwitchStreamResolver(
                     lowLatencyEnabled = lowLatencyEnabled,
                     randomSeed = seed,
                     apiPath = apiPath,
+                    supportedCodecs = codecs,
                 )
                 val status = probePlaylistStatus(url)
                 if (status == 200) {
@@ -123,7 +139,11 @@ class TwitchStreamResolver(
         throw IOException("Не удалось запустить $cleanLogin: $reason")
     }
 
-    private fun fetchAccessToken(channelLogin: String, playerType: String): PlaybackAccessTokenDto? {
+    private fun fetchAccessToken(
+        channelLogin: String,
+        playerType: String,
+        webAuthToken: String?,
+    ): PlaybackAccessTokenDto? {
         for (hash in PLAYBACK_TOKEN_HASHES) {
             val payload = GqlPersistedRequestBody(
                 operationName = "PlaybackAccessToken",
@@ -140,16 +160,19 @@ class TwitchStreamResolver(
                 ),
             )
 
-            val request = Request.Builder()
+            val builder = Request.Builder()
                 .url(GQL_ENDPOINT)
                 .header("Client-ID", PUBLIC_WEB_CLIENT_ID)
                 .header("Accept", "application/json")
                 .header("User-Agent", USER_AGENT)
                 .post(json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+
+            if (!webAuthToken.isNullOrBlank()) {
+                builder.header("Authorization", "OAuth $webAuthToken")
+            }
 
             val token = runCatching {
-                httpClient.newCall(request).execute().use { response ->
+                httpClient.newCall(builder.build()).execute().use { response ->
                     if (!response.isSuccessful) return@use null
                     parsePlaybackAccessToken(response.body?.string().orEmpty())
                 }
@@ -188,6 +211,7 @@ class TwitchStreamResolver(
         lowLatencyEnabled: Boolean,
         randomSeed: Int,
         apiPath: String = "api/v2/channel/hls",
+        supportedCodecs: String = "av1,h265,h264",
     ): String {
         val base = "https://usher.ttvnw.net/$apiPath/${channelLogin.lowercase()}.m3u8".toHttpUrl()
         return base.newBuilder()
@@ -201,7 +225,7 @@ class TwitchStreamResolver(
             .addQueryParameter("playlist_include_framerate", "true")
             .addQueryParameter("reassignments_supported", "true")
             .addQueryParameter("sig", signature)
-            .addQueryParameter("supported_codecs", "av1,h265,h264")
+            .addQueryParameter("supported_codecs", supportedCodecs)
             .addQueryParameter("token", tokenValue)
             .build()
             .toString()

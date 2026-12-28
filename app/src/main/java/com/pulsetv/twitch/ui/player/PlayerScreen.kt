@@ -123,8 +123,9 @@ fun PlayerScreen(
         DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
-                    .setForceHighestSupportedBitrate(false)
+                    .setForceHighestSupportedBitrate(true)
                     .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setExceedRendererCapabilitiesIfNecessary(false)
             )
         }
     }
@@ -149,12 +150,15 @@ fun PlayerScreen(
             }
     }
 
-    // Apply default max quality preference when starting playback
+    // Apply default quality preference (including MAX_SOURCE highest-bitrate lock) when starting playback
     LaunchedEffect(preferences.qualityPreference) {
-        val maxH = preferences.qualityPreference.maxHeight
-        val builder = trackSelector.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-        if (maxH != null) {
-            builder.setMaxVideoSize(Int.MAX_VALUE, maxH)
+        val pref = preferences.qualityPreference
+        val builder = trackSelector.buildUponParameters()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setForceHighestSupportedBitrate(pref.forceHighestBitrate)
+            .setExceedRendererCapabilitiesIfNecessary(false)
+        if (pref.maxHeight != null) {
+            builder.setMaxVideoSize(Int.MAX_VALUE, pref.maxHeight)
         } else {
             builder.clearVideoSizeConstraints()
         }
@@ -181,19 +185,15 @@ fun PlayerScreen(
 
             override fun onTracksChanged(tracks: Tracks) {
                 qualityOptions = extractVideoQualityOptions(tracks)
-                val fmt = exoPlayer.videoFormat
-                if (fmt != null && fmt.height > 0) {
-                    val fps = if (fmt.frameRate > 0f) fmt.frameRate.roundToInt() else 30
-                    activeResolutionBadge = if (fps >= 50) "${fmt.height}p${fps}" else "${fmt.height}p"
-                }
+                activeResolutionBadge = formatVideoTelemetry(exoPlayer.videoFormat)
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                val fmt = exoPlayer.videoFormat
-                val h = if (fmt != null && fmt.height > 0) fmt.height else videoSize.height
-                if (h > 0) {
-                    val fps = if (fmt != null && fmt.frameRate > 0f) fmt.frameRate.roundToInt() else 0
-                    activeResolutionBadge = if (fps >= 50) "${h}p${fps}" else "${h}p"
+                val badge = formatVideoTelemetry(exoPlayer.videoFormat)
+                if (badge.isNotBlank()) {
+                    activeResolutionBadge = badge
+                } else if (videoSize.height > 0) {
+                    activeResolutionBadge = "${videoSize.height}p"
                 }
             }
 
@@ -300,12 +300,15 @@ fun PlayerScreen(
         selectedQuality = option
         val params = trackSelector.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
         if (option.isAuto) {
-            params.clearVideoSizeConstraints()
+            params
+                .clearVideoSizeConstraints()
+                .setForceHighestSupportedBitrate(preferences.qualityPreference.forceHighestBitrate)
         } else {
             val group = exoPlayer.currentTracks.groups.getOrNull(option.groupIndex)
             if (group != null) {
                 params
                     .clearVideoSizeConstraints()
+                    .setForceHighestSupportedBitrate(false)
                     .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
             }
         }
@@ -677,4 +680,24 @@ private fun QualityChip(
             )
         }
     }
+}
+
+private fun formatVideoTelemetry(format: androidx.media3.common.Format?): String {
+    if (format == null || format.height <= 0) return ""
+    val fps = if (format.frameRate > 0f) format.frameRate.roundToInt() else 0
+    val res = if (fps >= 50) "${format.height}p$fps" else "${format.height}p"
+    val codec = when {
+        format.sampleMimeType?.contains("av01", ignoreCase = true) == true -> "AV1"
+        format.sampleMimeType?.contains("hevc", ignoreCase = true) == true ||
+            format.codecs?.startsWith("hev", ignoreCase = true) == true ||
+            format.codecs?.startsWith("hvc", ignoreCase = true) == true -> "HEVC"
+        format.sampleMimeType?.contains("avc", ignoreCase = true) == true -> "H.264"
+        else -> ""
+    }
+    val bitrate = if (format.bitrate > 0) {
+        String.format(java.util.Locale.US, "%.1f Mbps", format.bitrate / 1_000_000f)
+    } else {
+        ""
+    }
+    return listOf(res, codec, bitrate).filter { it.isNotBlank() }.joinToString(" · ")
 }

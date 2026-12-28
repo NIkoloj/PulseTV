@@ -96,16 +96,21 @@ data class SearchChannelResult(
     )
 }
 
-enum class QualityPreference(val label: String, val maxHeight: Int?) {
-    AUTO("Авто (рекомендуется)", null),
-    SOURCE_1080("1080p (макс.)", 1080),
-    HD_720("720p HD", 720),
-    SD_480("480p экономичный", 480),
+enum class QualityPreference(
+    val label: String,
+    val maxHeight: Int?,
+    val forceHighestBitrate: Boolean,
+) {
+    MAX_SOURCE("Максимум (Source · 1080p60 / 1440p / 4K)", null, true),
+    AUTO("Авто (адаптивное)", null, false),
+    SOURCE_1080("1080p максимум", 1080, true),
+    HD_720("720p HD", 720, false),
+    SD_480("480p экономичный", 480, false),
 }
 
 @Immutable
 data class PlayerPreferences(
-    val qualityPreference: QualityPreference = QualityPreference.AUTO,
+    val qualityPreference: QualityPreference = QualityPreference.MAX_SOURCE,
     val lowLatencyEnabled: Boolean = true,
 )
 

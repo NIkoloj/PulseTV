@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Check
@@ -50,14 +52,17 @@ import com.pulsetv.twitch.ui.theme.PulseColors
 fun SettingsOverlay(
     user: UserProfile?,
     preferences: PlayerPreferences,
+    hasWebSession: Boolean,
     updateStatusLabel: String,
     onSelectQuality: (QualityPreference) -> Unit,
     onToggleLowLatency: (Boolean) -> Unit,
+    onWebSessionClick: () -> Unit,
     onCheckUpdates: () -> Unit,
     onLogout: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val firstItemFocus = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
 
     LaunchedEffect(Unit) {
         runCatching { firstItemFocus.requestFocus() }
@@ -66,18 +71,20 @@ fun SettingsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC2040509)),
+            .background(Color(0xC2040509))
+            .padding(vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 620.dp)
-                .fillMaxWidth(0.70f)
+                .widthIn(max = 650.dp)
+                .fillMaxWidth(0.74f)
                 .clip(RoundedCornerShape(26.dp))
                 .background(PulseColors.Surface)
                 .border(1.dp, PulseColors.GlassBorder, RoundedCornerShape(26.dp))
-                .padding(32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .verticalScroll(scrollState)
+                .padding(horizontal = 32.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // User Header + Version
             Row(
@@ -90,7 +97,7 @@ fun SettingsOverlay(
                         contentDescription = user?.displayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(46.dp)
                             .clip(CircleShape)
                             .background(PulseColors.SurfaceElevated),
                     )
@@ -117,7 +124,7 @@ fun SettingsOverlay(
             }
 
             // Default Quality Selection
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Качество видео по умолчанию",
                     color = PulseColors.TextSecondary,
@@ -132,6 +139,14 @@ fun SettingsOverlay(
                     )
                 }
             }
+
+            // Optional 2nd Auth: Twitch.tv Web Session for 1440p/4K + Turbo/Sub
+            SettingsChoiceRow(
+                label = "Веб-вход Twitch.tv (1440p/4K и Turbo)",
+                selected = hasWebSession,
+                trailingText = if (hasWebSession) "Подключён (сбросить)" else "Войти",
+                onClick = onWebSessionClick,
+            )
 
             // Low Latency Toggle
             SettingsChoiceRow(
@@ -210,7 +225,7 @@ private fun SettingsChoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {

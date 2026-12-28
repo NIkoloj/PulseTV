@@ -1,6 +1,7 @@
 package com.pulsetv.twitch
 
 import com.pulsetv.twitch.data.stream.TwitchStreamResolver
+import com.pulsetv.twitch.ui.auth.extractTwitchAuthToken
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -65,5 +66,13 @@ class TwitchStreamResolverTest {
         assertTrue(url.contains("p=123456"))
         assertTrue(url.contains("supported_codecs="))
         assertTrue(url.contains("playlist_include_framerate=true"))
+    }
+
+    @Test
+    fun extractTwitchAuthToken_parsesCookieHeader() {
+        val cookie = "unique_id=abc; auth-token=abcdef1234567890xyz; twitch.lohp.countryCode=RU"
+        assertEquals("abcdef1234567890xyz", extractTwitchAuthToken(cookie))
+        assertNull(extractTwitchAuthToken("unique_id=abc; other=1"))
+        assertNull(extractTwitchAuthToken(""))
     }
 }

@@ -38,6 +38,7 @@ class AuthStore(
         val QUALITY_PREF = stringPreferencesKey("quality_pref")
         val LOW_LATENCY = booleanPreferencesKey("low_latency")
         val WATCH_HISTORY = stringPreferencesKey("watch_history_v1")
+        val WEB_AUTH_TOKEN = stringPreferencesKey("web_auth_token")
     }
 
     val sessionFlow: Flow<AuthSession?> = context.pulseDataStore.data.map { prefs ->
@@ -63,12 +64,16 @@ class AuthStore(
     val preferencesFlow: Flow<PlayerPreferences> = context.pulseDataStore.data.map { prefs ->
         val quality = prefs[Keys.QUALITY_PREF]
             ?.let { raw -> QualityPreference.entries.firstOrNull { it.name == raw } }
-            ?: QualityPreference.AUTO
+            ?: QualityPreference.MAX_SOURCE
         val lowLatency = prefs[Keys.LOW_LATENCY] ?: true
         PlayerPreferences(
             qualityPreference = quality,
             lowLatencyEnabled = lowLatency,
         )
+    }
+
+    val webAuthTokenFlow: Flow<String?> = context.pulseDataStore.data.map { prefs ->
+        prefs[Keys.WEB_AUTH_TOKEN]?.takeIf { it.isNotBlank() }
     }
 
     val watchHistoryFlow: Flow<List<WatchedChannel>> = context.pulseDataStore.data.map { prefs ->
@@ -84,6 +89,20 @@ class AuthStore(
     suspend fun currentPreferences(): PlayerPreferences = preferencesFlow.first()
 
     suspend fun currentWatchHistory(): List<WatchedChannel> = watchHistoryFlow.first()
+
+    suspend fun currentWebAuthToken(): String? = webAuthTokenFlow.first()
+
+    suspend fun saveWebAuthToken(token: String) {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.WEB_AUTH_TOKEN] = token.trim()
+        }
+    }
+
+    suspend fun clearWebAuthToken() {
+        context.pulseDataStore.edit { prefs ->
+            prefs.remove(Keys.WEB_AUTH_TOKEN)
+        }
+    }
 
     suspend fun saveSession(session: AuthSession) {
         context.pulseDataStore.edit { prefs ->
@@ -116,6 +135,7 @@ class AuthStore(
             prefs.remove(Keys.USER_LOGIN)
             prefs.remove(Keys.USER_DISPLAY_NAME)
             prefs.remove(Keys.USER_AVATAR)
+            prefs.remove(Keys.WEB_AUTH_TOKEN)
         }
     }
 

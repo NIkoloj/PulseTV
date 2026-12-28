@@ -48,6 +48,7 @@ class TwitchRepository(
     val sessionFlow: Flow<AuthSession?> = authStore.sessionFlow
     val preferencesFlow: Flow<PlayerPreferences> = authStore.preferencesFlow
     val pinnedLoginsFlow: Flow<Set<String>> = authStore.pinnedLoginsFlow
+    val webAuthTokenFlow: Flow<String?> = authStore.webAuthTokenFlow
 
     private val _liveFollowedCache = MutableStateFlow<List<TwitchStream>>(emptyList())
     val liveFollowedCache: StateFlow<List<TwitchStream>> = _liveFollowedCache.asStateFlow()
@@ -104,6 +105,12 @@ class TwitchRepository(
 
     suspend fun togglePinChannel(stream: TwitchStream): Boolean =
         authStore.togglePinChannel(stream)
+
+    suspend fun saveWebAuthToken(token: String) =
+        authStore.saveWebAuthToken(token)
+
+    suspend fun clearWebAuthToken() =
+        authStore.clearWebAuthToken()
 
     suspend fun loadFollowingFeed(): FollowingFeed = withValidSession { session ->
         coroutineScope {
@@ -319,9 +326,11 @@ class TwitchRepository(
 
     suspend fun resolveLiveStream(channelLogin: String): ResolvedStream {
         val prefs = authStore.currentPreferences()
+        val webToken = authStore.currentWebAuthToken()
         return streamResolver.resolveLiveStream(
             channelLogin = channelLogin,
             lowLatencyEnabled = prefs.lowLatencyEnabled,
+            webAuthToken = webToken,
         )
     }
 

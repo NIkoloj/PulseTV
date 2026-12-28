@@ -26,6 +26,7 @@ import com.pulsetv.twitch.domain.model.PlayerPreferences
 import com.pulsetv.twitch.domain.model.TwitchStream
 import com.pulsetv.twitch.ui.auth.LoginScreen
 import com.pulsetv.twitch.ui.auth.LoginViewModel
+import com.pulsetv.twitch.ui.auth.WebLoginOverlay
 import com.pulsetv.twitch.ui.browse.BrowseScreen
 import com.pulsetv.twitch.ui.browse.BrowseViewModel
 import com.pulsetv.twitch.ui.components.TopNavBar
@@ -55,10 +56,13 @@ fun PulseTvRoot(container: AppContainer) {
 
     val preferences by container.repository.preferencesFlow
         .collectAsStateWithLifecycle(initialValue = PlayerPreferences())
+    val webAuthToken by container.repository.webAuthTokenFlow
+        .collectAsStateWithLifecycle(initialValue = null)
 
     var selectedTab by remember { mutableStateOf(TopTab.HOME) }
     var activeStream by remember { mutableStateOf<TwitchStream?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showWebLogin by remember { mutableStateOf(false) }
 
     var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -163,8 +167,9 @@ fun PulseTvRoot(container: AppContainer) {
                             },
                         )
                     } else {
-                        BackHandler(enabled = showUpdateDialog || showSettings || selectedTab != TopTab.HOME) {
+                        BackHandler(enabled = showWebLogin || showUpdateDialog || showSettings || selectedTab != TopTab.HOME) {
                             when {
+                                showWebLogin -> showWebLogin = false
                                 showUpdateDialog -> showUpdateDialog = false
                                 showSettings -> showSettings = false
                                 selectedTab != TopTab.HOME -> selectedTab = TopTab.HOME
@@ -222,6 +227,7 @@ fun PulseTvRoot(container: AppContainer) {
                             SettingsOverlay(
                                 user = session.user,
                                 preferences = preferences,
+                                hasWebSession = !webAuthToken.isNullOrBlank(),
                                 updateStatusLabel = updateStatusLabel,
                                 onSelectQuality = { quality ->
                                     coroutineScope.launch { container.repository.setQualityPreference(quality) }
@@ -229,12 +235,32 @@ fun PulseTvRoot(container: AppContainer) {
                                 onToggleLowLatency = { enabled ->
                                     coroutineScope.launch { container.repository.setLowLatencyEnabled(enabled) }
                                 },
+                                onWebSessionClick = {
+                                    if (!webAuthToken.isNullOrBlank()) {
+                                        coroutineScope.launch { container.repository.clearWebAuthToken() }
+                                    } else {
+                                        showSettings = false
+                                        showWebLogin = true
+                                    }
+                                },
                                 onCheckUpdates = { checkForUpdates(openDialogIfFound = true) },
                                 onLogout = {
                                     showSettings = false
                                     coroutineScope.launch { container.repository.logout() }
                                 },
                                 onDismiss = { showSettings = false },
+                            )
+                        }
+
+                        if (showWebLogin) {
+                            WebLoginOverlay(
+                                onTokenCaptured = { token ->
+                                    showWebLogin = false
+                                    coroutineScope.launch {
+                                        container.repository.saveWebAuthToken(token)
+                                    }
+                                },
+                                onDismiss = { showWebLogin = false },
                             )
                         }
 

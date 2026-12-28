@@ -6,6 +6,7 @@ import com.pulsetv.twitch.data.api.TwitchApiClient
 import com.pulsetv.twitch.data.auth.AuthStore
 import com.pulsetv.twitch.data.auth.TwitchAuthService
 import com.pulsetv.twitch.data.repository.TwitchRepository
+import com.pulsetv.twitch.data.stream.HardwareCodecDetector
 import com.pulsetv.twitch.data.stream.TwitchStreamResolver
 import com.pulsetv.twitch.data.update.AppUpdater
 import kotlinx.serialization.json.Json
@@ -47,6 +48,7 @@ class AppContainer(context: Context) {
     val streamResolver: TwitchStreamResolver = TwitchStreamResolver(
         httpClient = httpClient,
         json = json,
+        supportedCodecsProvider = HardwareCodecDetector::detectSupportedTwitchCodecs,
     )
 
     val repository: TwitchRepository = TwitchRepository(
