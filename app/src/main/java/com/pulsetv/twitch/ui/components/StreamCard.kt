@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -50,19 +51,19 @@ fun StreamCard(
     onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
     surfaceModifier: Modifier = Modifier,
-    cardWidth: Dp = 246.dp,
+    cardWidth: Dp = 248.dp,
     compact: Boolean = false,
     badgeText: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = RoundedCornerShape(12.dp)
 
     Column(
         modifier = modifier
             .width(cardWidth)
             .zIndex(if (focused) 2f else 0f),
     ) {
-        // Single native TV Surface focus target (eliminates nested clickable/focusable traps!)
+        // Apple TV+ focus-lifted artwork tile with specular white border & soft ambient glow
         Surface(
             onClick = onClick,
             modifier = surfaceModifier
@@ -74,13 +75,16 @@ fun StreamCard(
                 },
             shape = ClickableSurfaceDefaults.shape(shape = cardShape),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = PulseColors.SurfaceElevated,
-                focusedContainerColor = PulseColors.SurfaceElevated,
+                containerColor = PulseColors.Surface,
+                focusedContainerColor = PulseColors.Surface,
             ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
+            glow = ClickableSurfaceDefaults.glow(
+                focusedGlow = Glow(elevationColor = PulseColors.FocusGlow, elevation = 16.dp),
+            ),
             border = ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = cardShape),
-                focusedBorder = Border(BorderStroke(2.5.dp, PulseColors.FocusBorder), shape = cardShape),
+                border = Border(BorderStroke(0.75.dp, PulseColors.GlassBorder), shape = cardShape),
+                focusedBorder = Border(BorderStroke(2.2.dp, PulseColors.FocusBorder), shape = cardShape),
             ),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -91,14 +95,15 @@ fun StreamCard(
                     modifier = Modifier.fillMaxSize(),
                 )
 
+                // Subtle bottom cinema vignette
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xBD07080C)),
+                                colors = listOf(Color.Transparent, Color(0xB3000000)),
                             )
                         )
                 )
@@ -113,7 +118,7 @@ fun StreamCard(
                 if (!badgeText.isNullOrBlank()) {
                     MetaChip(
                         text = badgeText,
-                        backgroundColor = Color(0xCC6D28D9),
+                        backgroundColor = Color(0xCC1E2026),
                         textColor = Color.White,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -123,19 +128,19 @@ fun StreamCard(
 
                 val uptime = remember(stream.startedAtIso) { formatUptime(stream.startedAtIso) }
                 if (uptime.isNotBlank() && !compact) {
-                    MetaChip(
+                    Text(
                         text = uptime,
-                        backgroundColor = Color(0xB007080C),
-                        textColor = PulseColors.TextPrimary.copy(alpha = 0.9f),
+                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(8.dp),
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(9.dp))
 
         Row(
             modifier = Modifier
@@ -160,15 +165,17 @@ fun StreamCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stream.userName,
-                    color = if (focused) Color.White else PulseColors.TextPrimary,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (focused) Color.White else PulseColors.TextPrimary.copy(alpha = 0.90f),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!compact) {
                     Text(
                         text = stream.title.ifBlank { "Прямой эфир" },
-                        color = PulseColors.TextSecondary,
+                        color = if (focused) PulseColors.TextPrimary.copy(alpha = 0.78f) else PulseColors.TextSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

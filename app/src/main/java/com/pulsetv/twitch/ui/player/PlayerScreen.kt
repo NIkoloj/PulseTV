@@ -662,14 +662,17 @@ private fun QualityChip(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = pillShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) PulseColors.Accent else PulseColors.SurfaceElevated,
+            containerColor = if (selected) Color(0x3DFFFFFF) else PulseColors.GlassFill,
             contentColor = Color.White,
             focusedContainerColor = Color.White,
-            focusedContentColor = PulseColors.Background,
+            focusedContentColor = Color.Black,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
         border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = pillShape),
+            border = Border(
+                BorderStroke(1.dp, if (selected) Color.White.copy(alpha = 0.65f) else PulseColors.GlassBorder),
+                shape = pillShape,
+            ),
             focusedBorder = Border.None,
         ),
     ) {

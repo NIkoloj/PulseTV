@@ -110,8 +110,9 @@ fun PulseTvRoot(container: AppContainer) {
         }
     }
 
-    // Silent background check for GitHub Releases OTA update on launch
+    // Migrate legacy DataStore once if upgrading from v1.0-v1.3, then check OTA updates
     LaunchedEffect(Unit) {
+        container.repository.ensureStorageMigrated()
         if (container.appUpdater.isConfigured) {
             checkForUpdates(openDialogIfFound = false)
         }
@@ -138,17 +139,11 @@ fun PulseTvRoot(container: AppContainer) {
                     )
                     LoginScreen(viewModel = loginViewModel)
                 } else {
+                    // Instantiate HomeViewModel once; Browse & Search ViewModels are created lazily on tab visit
+                    // (eliminates concurrent startup API bursts and speeds up cold launch).
                     val homeViewModel: HomeViewModel = viewModel(
                         key = "home_${session.user.id}",
                         factory = simpleFactory { HomeViewModel(container.repository) },
-                    )
-                    val browseViewModel: BrowseViewModel = viewModel(
-                        key = "browse_${session.user.id}",
-                        factory = simpleFactory { BrowseViewModel(container.repository) },
-                    )
-                    val searchViewModel: SearchViewModel = viewModel(
-                        key = "search_${session.user.id}",
-                        factory = simpleFactory { SearchViewModel(container.repository) },
                     )
 
                     if (activeStream != null) {
@@ -162,11 +157,13 @@ fun PulseTvRoot(container: AppContainer) {
                             httpClient = container.httpClient,
                             onBack = {
                                 activeStream = null
-                                // Refresh Home silently so newly watched channels update watch history
                                 homeViewModel.refresh(silent = true)
                             },
                         )
                     } else {
+                        var browseVmRef by remember(session.user.id) { mutableStateOf<BrowseViewModel?>(null) }
+                        var searchVmRef by remember(session.user.id) { mutableStateOf<SearchViewModel?>(null) }
+
                         BackHandler(enabled = showWebLogin || showUpdateDialog || showSettings || selectedTab != TopTab.HOME) {
                             when {
                                 showWebLogin -> showWebLogin = false
@@ -185,19 +182,33 @@ fun PulseTvRoot(container: AppContainer) {
                                 onNavigateToBrowse = { selectedTab = TopTab.BROWSE },
                             )
 
-                            TopTab.BROWSE -> BrowseScreen(
-                                viewModel = browseViewModel,
-                                contentFocusRequester = browseContentFocus,
-                                navFocusRequester = navFocusRequester,
-                                onStreamSelected = { activeStream = it },
-                            )
+                            TopTab.BROWSE -> {
+                                val browseViewModel: BrowseViewModel = viewModel(
+                                    key = "browse_${session.user.id}",
+                                    factory = simpleFactory { BrowseViewModel(container.repository) },
+                                )
+                                browseVmRef = browseViewModel
+                                BrowseScreen(
+                                    viewModel = browseViewModel,
+                                    contentFocusRequester = browseContentFocus,
+                                    navFocusRequester = navFocusRequester,
+                                    onStreamSelected = { activeStream = it },
+                                )
+                            }
 
-                            TopTab.SEARCH -> SearchScreen(
-                                viewModel = searchViewModel,
-                                contentFocusRequester = searchContentFocus,
-                                navFocusRequester = navFocusRequester,
-                                onStreamSelected = { activeStream = it },
-                            )
+                            TopTab.SEARCH -> {
+                                val searchViewModel: SearchViewModel = viewModel(
+                                    key = "search_${session.user.id}",
+                                    factory = simpleFactory { SearchViewModel(container.repository) },
+                                )
+                                searchVmRef = searchViewModel
+                                SearchScreen(
+                                    viewModel = searchViewModel,
+                                    contentFocusRequester = searchContentFocus,
+                                    navFocusRequester = navFocusRequester,
+                                    onStreamSelected = { activeStream = it },
+                                )
+                            }
                         }
 
                         TopNavBar(
@@ -210,8 +221,8 @@ fun PulseTvRoot(container: AppContainer) {
                             onRefreshClick = {
                                 when (selectedTab) {
                                     TopTab.HOME -> homeViewModel.refresh()
-                                    TopTab.BROWSE -> browseViewModel.refresh()
-                                    TopTab.SEARCH -> searchViewModel.clearQuery()
+                                    TopTab.BROWSE -> browseVmRef?.refresh()
+                                    TopTab.SEARCH -> searchVmRef?.clearQuery()
                                 }
                             },
                             onUpdateClick = {

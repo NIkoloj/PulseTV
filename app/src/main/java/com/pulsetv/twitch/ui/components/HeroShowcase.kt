@@ -22,13 +22,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.pulsetv.twitch.domain.model.TwitchStream
 import com.pulsetv.twitch.domain.model.formatUptime
+import com.pulsetv.twitch.domain.model.formatViewerCount
 import com.pulsetv.twitch.ui.theme.PulseColors
 
 @Composable
@@ -36,16 +39,16 @@ fun HeroShowcase(
     stream: TwitchStream?,
     modifier: Modifier = Modifier,
 ) {
-    // 242.dp = ~45% of 1080p Android TV logical height (540dp), leaving full room for the first row of cards!
+    // Full-bleed Apple TV+ editorial hero (45% of 1080p logical height)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(242.dp)
+            .height(244.dp)
             .background(PulseColors.Background),
     ) {
         Crossfade(
             targetState = stream,
-            animationSpec = tween(durationMillis = 260),
+            animationSpec = tween(durationMillis = 300),
             label = "heroBackdrop",
         ) { target ->
             if (target != null) {
@@ -61,53 +64,53 @@ fun HeroShowcase(
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
-                                colors = listOf(Color(0xFF1A1536), PulseColors.Background),
+                                colors = listOf(Color(0xFF1A1B20), PulseColors.Background),
                             )
                         )
                 )
             }
         }
 
-        // Left cinematic vignette (Netflix / Apple TV readability scrim)
+        // Apple TV+ left editorial readability vignette
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to PulseColors.Background.copy(alpha = 0.96f),
-                        0.44f to PulseColors.Background.copy(alpha = 0.72f),
-                        0.74f to PulseColors.Background.copy(alpha = 0.16f),
+                        0.0f to PulseColors.Background.copy(alpha = 0.94f),
+                        0.40f to PulseColors.Background.copy(alpha = 0.68f),
+                        0.72f to PulseColors.Background.copy(alpha = 0.14f),
                         1.0f to Color.Transparent,
                     )
                 )
         )
 
-        // Top subtle scrim for Floating TopNavBar legibility
+        // Subtle top fade for floating glass TopNavBar
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(82.dp)
+                .height(84.dp)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            PulseColors.Background.copy(alpha = 0.85f),
+                            PulseColors.Background.copy(alpha = 0.80f),
                             Color.Transparent,
                         )
                     )
                 )
         )
 
-        // Bottom seamless merge into obsidian canvas
+        // Bottom seamless OLED black merge
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .height(120.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            PulseColors.Background.copy(alpha = 0.82f),
+                            PulseColors.Background.copy(alpha = 0.84f),
                             PulseColors.Background,
                         )
                     )
@@ -116,32 +119,47 @@ fun HeroShowcase(
 
         if (stream != null) {
             val uptime = remember(stream.startedAtIso) { formatUptime(stream.startedAtIso) }
+            val metaLine = remember(stream.viewerCount, stream.gameName, uptime) {
+                buildList {
+                    if (stream.viewerCount > 0) add("${formatViewerCount(stream.viewerCount)} зрителей")
+                    if (stream.gameName.isNotBlank()) add(stream.gameName)
+                    if (uptime.isNotBlank()) add(uptime)
+                }.joinToString("  ·  ")
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 48.dp, bottom = 14.dp, end = 48.dp)
-                    .widthIn(max = 620.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .widthIn(max = 640.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
+                // Clean Apple TV+ inline editorial metadata line
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LivePill(viewerCount = stream.viewerCount)
-                    if (stream.gameName.isNotBlank()) {
-                        MetaChip(text = stream.gameName)
-                    }
-                    if (uptime.isNotBlank()) {
-                        MetaChip(
-                            text = uptime,
-                            textColor = PulseColors.TextSecondary,
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(PulseColors.LiveCrimson)
+                    )
+                    Text(
+                        text = if (metaLine.isNotBlank()) "LIVE  ·  $metaLine" else "LIVE",
+                        color = PulseColors.TextSecondary,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.4.sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (stream.avatarUrl.isNotBlank()) {
                         AsyncImage(
@@ -156,8 +174,11 @@ fun HeroShowcase(
                     }
                     Text(
                         text = stream.userName,
-                        color = PulseColors.TextPrimary,
-                        style = MaterialTheme.typography.headlineLarge,
+                        color = Color.White,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = 31.sp,
+                            letterSpacing = (-0.6).sp,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -165,8 +186,8 @@ fun HeroShowcase(
 
                 Text(
                     text = stream.title.ifBlank { "Прямой эфир" },
-                    color = PulseColors.TextPrimary.copy(alpha = 0.86f),
-                    style = MaterialTheme.typography.titleMedium,
+                    color = PulseColors.TextPrimary.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodyLarge,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

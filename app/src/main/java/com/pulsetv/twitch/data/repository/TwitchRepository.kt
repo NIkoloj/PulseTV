@@ -5,6 +5,7 @@ import com.pulsetv.twitch.data.api.TwitchApiClient
 import com.pulsetv.twitch.data.api.UnauthorizedException
 import com.pulsetv.twitch.data.auth.AuthStore
 import com.pulsetv.twitch.data.auth.DevicePollResult
+import com.pulsetv.twitch.data.auth.RefreshTokenRevokedException
 import com.pulsetv.twitch.data.auth.TwitchAuthService
 import com.pulsetv.twitch.data.stream.TwitchStreamResolver
 import com.pulsetv.twitch.domain.model.AuthSession
@@ -49,6 +50,8 @@ class TwitchRepository(
     val preferencesFlow: Flow<PlayerPreferences> = authStore.preferencesFlow
     val pinnedLoginsFlow: Flow<Set<String>> = authStore.pinnedLoginsFlow
     val webAuthTokenFlow: Flow<String?> = authStore.webAuthTokenFlow
+
+    suspend fun ensureStorageMigrated() = authStore.migrateLegacyIfNeeded()
 
     private val _liveFollowedCache = MutableStateFlow<List<TwitchStream>>(emptyList())
     val liveFollowedCache: StateFlow<List<TwitchStream>> = _liveFollowedCache.asStateFlow()
@@ -345,12 +348,21 @@ class TwitchRepository(
         }
     }
 
+    private sealed interface RefreshOutcome {
+        data class Success(val session: AuthSession) : RefreshOutcome
+        data class Revoked(val reason: String) : RefreshOutcome
+        data class TransientError(val reason: String) : RefreshOutcome
+    }
+
     private suspend fun <T> withValidSession(block: suspend (AuthSession) -> T): T {
         val current = authStore.currentSession()
             ?: throw UnauthorizedException("Сессия Twitch отсутствует")
 
         val activeSession = if (shouldProactivelyRefresh(current)) {
-            refreshSession(current) ?: current
+            when (val outcome = refreshSession(current)) {
+                is RefreshOutcome.Success -> outcome.session
+                is RefreshOutcome.Revoked, is RefreshOutcome.TransientError -> current
+            }
         } else {
             current
         }
@@ -358,43 +370,65 @@ class TwitchRepository(
         return try {
             block(activeSession)
         } catch (_: UnauthorizedException) {
-            val refreshed = refreshSession(activeSession)
-            if (refreshed != null) {
-                block(refreshed)
-            } else {
-                authStore.clearSession()
-                throw UnauthorizedException("Сессия истекла. Войдите снова.")
+            when (val outcome = refreshSession(activeSession)) {
+                is RefreshOutcome.Success -> block(outcome.session)
+                is RefreshOutcome.Revoked -> {
+                    // Clear session ONLY when Twitch explicitly rejected the refresh token (HTTP 400/401)
+                    authStore.clearSession()
+                    throw UnauthorizedException("Сессия истекла (${outcome.reason}). Войдите снова.")
+                }
+                is RefreshOutcome.TransientError -> {
+                    // Never log the user out on temporary Wi-Fi / timeout / server hiccups!
+                    throw IOException("Не удалось обновить сессию: ${outcome.reason}. Проверьте сеть и нажмите «Повторить».")
+                }
             }
         }
     }
 
     private fun shouldProactivelyRefresh(session: AuthSession): Boolean {
         if (session.refreshToken.isBlank() || session.expiresAtEpochMs <= 0L) return false
-        return System.currentTimeMillis() + 60_000L >= session.expiresAtEpochMs
+        return System.currentTimeMillis() + 120_000L >= session.expiresAtEpochMs
     }
 
-    private suspend fun refreshSession(stale: AuthSession): AuthSession? = refreshMutex.withLock {
-        val latest = authStore.currentSession() ?: return null
+    private suspend fun refreshSession(stale: AuthSession): RefreshOutcome = refreshMutex.withLock {
+        val latest = authStore.currentSession() ?: return RefreshOutcome.Revoked("сессия отсутствует")
         if (latest.accessToken != stale.accessToken) {
-            return latest
+            return RefreshOutcome.Success(latest)
         }
-        if (latest.refreshToken.isBlank() || !hasClientId) return null
-        return try {
-            val refreshed = authService.refreshAccessToken(clientId, latest.refreshToken)
-            val newExpiry = System.currentTimeMillis() + (refreshed.expiresIn * 1000L)
-            authStore.updateTokens(
-                accessToken = refreshed.accessToken,
-                refreshToken = refreshed.refreshToken,
-                expiresAtEpochMs = newExpiry,
-            )
-            latest.copy(
-                accessToken = refreshed.accessToken,
-                refreshToken = refreshed.refreshToken.ifBlank { latest.refreshToken },
-                expiresAtEpochMs = newExpiry,
-            )
-        } catch (_: IOException) {
-            null
+        if (latest.refreshToken.isBlank()) {
+            return RefreshOutcome.Revoked("отсутствует refresh token")
         }
+        if (!hasClientId) {
+            return RefreshOutcome.TransientError("не задан Client ID")
+        }
+
+        var lastTransient = "ошибка сети"
+        repeat(2) { attempt ->
+            try {
+                val refreshed = authService.refreshAccessToken(clientId, latest.refreshToken)
+                val newExpiry = System.currentTimeMillis() + (refreshed.expiresIn * 1000L)
+                authStore.updateTokens(
+                    accessToken = refreshed.accessToken,
+                    refreshToken = refreshed.refreshToken,
+                    expiresAtEpochMs = newExpiry,
+                )
+                return RefreshOutcome.Success(
+                    latest.copy(
+                        accessToken = refreshed.accessToken,
+                        refreshToken = refreshed.refreshToken.ifBlank { latest.refreshToken },
+                        expiresAtEpochMs = newExpiry,
+                    )
+                )
+            } catch (revoked: RefreshTokenRevokedException) {
+                return RefreshOutcome.Revoked(revoked.message ?: "токен отозван")
+            } catch (io: IOException) {
+                lastTransient = io.message ?: "нет сети"
+                if (attempt == 0) {
+                    kotlinx.coroutines.delay(800L)
+                }
+            }
+        }
+        return RefreshOutcome.TransientError(lastTransient)
     }
 
     private fun HelixStreamDto.toDomain(avatarUrl: String): TwitchStream = TwitchStream(

@@ -7,11 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,8 +35,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -66,7 +66,6 @@ fun TopNavBar(
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Explicit DPAD_DOWN handler guarantees focus ALWAYS leaves the top bar smoothly into screen content
     val downModifier = Modifier
         .focusProperties {
             down = contentFocusRequester
@@ -84,37 +83,40 @@ fun TopNavBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 44.dp, vertical = 14.dp),
+            .padding(horizontal = 48.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Brand Mark
+        // Minimalist Apple TV monochrome brand mark
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(PulseColors.Accent),
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color.White),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp),
+                    tint = Color.Black,
+                    modifier = Modifier.size(17.dp),
                 )
             }
             Text(
-                text = "PulseTV",
+                text = "Pulse",
                 color = PulseColors.TextPrimary,
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp,
+                ),
             )
         }
 
-        // Apple TV+ Floating Center Pill Capsule
+        // Apple TV+ Centered Liquid Glass Tab Capsule (text-first, zero clutter)
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
@@ -136,7 +138,7 @@ fun TopNavBar(
             }
         }
 
-        // Right controls: Optional OTA Update Pill + Refresh + Profile
+        // Right glass utility controls
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -176,29 +178,28 @@ private fun TopTabPill(
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape = pillShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Color(0x2EFFFFFF) else Color.Transparent,
-            contentColor = if (selected) PulseColors.TextPrimary else PulseColors.TextSecondary,
+            containerColor = if (selected) PulseColors.GlassFillSelected else Color.Transparent,
+            contentColor = if (selected) Color.White else PulseColors.TextSecondary,
             focusedContainerColor = Color.White,
-            focusedContentColor = PulseColors.Background,
-            pressedContainerColor = Color(0xFFE2E8F0),
-            pressedContentColor = PulseColors.Background,
+            focusedContentColor = Color.Black,
+            pressedContainerColor = Color(0xFFE5E5EA),
+            pressedContentColor = Color.Black,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(elevationColor = PulseColors.FocusGlow, elevation = 12.dp),
+        ),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = tab.icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(7.dp))
             Text(
                 text = tab.label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
                 maxLines = 1,
             )
         }
@@ -217,12 +218,16 @@ private fun UpdateAvailablePill(
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape = pillShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = PulseColors.Accent,
+            containerColor = Color(0x33FFFFFF),
             contentColor = Color.White,
             focusedContainerColor = Color.White,
-            focusedContentColor = PulseColors.Background,
+            focusedContentColor = Color.Black,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, Color(0x40FFFFFF)), shape = pillShape),
+            focusedBorder = Border.None,
+        ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -232,10 +237,10 @@ private fun UpdateAvailablePill(
             Icon(
                 imageVector = Icons.Rounded.SystemUpdate,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
             Text(
-                text = "Обновить $version",
+                text = version,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
             )
@@ -258,9 +263,12 @@ private fun NavIconPill(
             containerColor = PulseColors.GlassFill,
             contentColor = PulseColors.TextPrimary,
             focusedContainerColor = Color.White,
-            focusedContentColor = PulseColors.Background,
+            focusedContentColor = Color.Black,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(elevationColor = PulseColors.FocusGlow, elevation = 12.dp),
+        ),
         border = ClickableSurfaceDefaults.border(
             border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = CircleShape),
             focusedBorder = Border.None,
@@ -270,7 +278,7 @@ private fun NavIconPill(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(17.dp),
             )
         }
     }
@@ -291,9 +299,12 @@ private fun ProfilePill(
             containerColor = PulseColors.GlassFill,
             contentColor = PulseColors.TextPrimary,
             focusedContainerColor = Color.White,
-            focusedContentColor = PulseColors.Background,
+            focusedContentColor = Color.Black,
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(elevationColor = PulseColors.FocusGlow, elevation = 12.dp),
+        ),
         border = ClickableSurfaceDefaults.border(
             border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = pillShape),
             focusedBorder = Border.None,
@@ -319,13 +330,13 @@ private fun ProfilePill(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(PulseColors.Accent),
+                        .background(PulseColors.SurfaceElevated),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = PulseColors.TextPrimary,
                         modifier = Modifier.size(15.dp),
                     )
                 }

@@ -49,7 +49,7 @@ fun LoginScreen(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF1A1438),
+                        Color(0xFF1A1B20),
                         PulseColors.Background,
                     ),
                 )
@@ -82,20 +82,20 @@ fun LoginScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(PulseColors.Accent),
+                                .background(Color.White),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp),
+                                tint = Color.Black,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                         Text(
-                            text = "PulseTV",
+                            text = "Pulse",
                             color = PulseColors.TextPrimary,
                             style = MaterialTheme.typography.headlineLarge,
                         )

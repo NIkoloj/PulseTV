@@ -216,7 +216,7 @@ private fun SettingsChoiceRow(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         border = ClickableSurfaceDefaults.border(
             border = Border(
-                BorderStroke(1.dp, if (selected) PulseColors.Accent else PulseColors.GlassBorder),
+                BorderStroke(1.dp, if (selected) Color(0x66FFFFFF) else PulseColors.GlassBorder),
                 shape = shape,
             ),
             focusedBorder = Border.None,

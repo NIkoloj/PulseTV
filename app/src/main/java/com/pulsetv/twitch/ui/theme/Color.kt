@@ -2,25 +2,37 @@ package com.pulsetv.twitch.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
+/**
+ * Pure Apple TV+ / tvOS monochrome cinema palette:
+ * deep OLED obsidian canvas, smoked liquid glass surfaces, crisp pure white focus states,
+ * cool titanium silver typography, and surgical Apple System Red solely for LIVE indicators.
+ */
 object PulseColors {
-    val Background = Color(0xFF07080C)
-    val Surface = Color(0xFF10131C)
-    val SurfaceElevated = Color(0xFF171C2A)
-    val SurfaceFocused = Color(0xFF22293D)
-    val GlassFill = Color(0xCC141824)
-    val GlassBorder = Color(0x1FFFFFFF)
-    val FocusBorder = Color(0xF2FFFFFF)
+    val Background = Color(0xFF000000)
+    val BackgroundSoft = Color(0xFF0A0B0E)
+    val Surface = Color(0xFF141519)
+    val SurfaceElevated = Color(0xFF1E2026)
+    val SurfaceFocused = Color(0xFF2A2C34)
 
-    val Accent = Color(0xFF8B5CF6)
-    val AccentSoft = Color(0xFFA78BFA)
-    val AccentGlow = Color(0x338B5CF6)
+    val GlassFill = Color(0xB818191E)
+    val GlassFillSelected = Color(0x28FFFFFF)
+    val GlassPillDark = Color(0x9E0A0B0E)
+    val GlassBorder = Color(0x24FFFFFF)
+    val FocusBorder = Color(0xFFFFFFFF)
+    val FocusGlow = Color(0x33FFFFFF)
 
-    val LiveCrimson = Color(0xFFFF2D55)
-    val LiveCrimsonDark = Color(0xD9D91B42)
+    // Monochrome Apple TV accents (zero Twitch purple)
+    val Accent = Color(0xFFFFFFFF)
+    val AccentSoft = Color(0xFFD1D5DB)
+    val AccentContainer = Color(0x24FFFFFF)
 
-    val TextPrimary = Color(0xFFF5F7FA)
-    val TextSecondary = Color(0xFF9BA3B5)
-    val TextMuted = Color(0xFF6B7387)
-    val Success = Color(0xFF34D399)
-    val Warning = Color(0xFFFBBF24)
+    // Apple System Red — reserved strictly for LIVE dot & destructive errors
+    val LiveCrimson = Color(0xFFFF3B30)
+    val LiveCrimsonDark = Color(0xE6FF3B30)
+
+    val TextPrimary = Color(0xFFF5F5F7)
+    val TextSecondary = Color(0xFFA1A6B3)
+    val TextMuted = Color(0xFF6E7380)
+    val Success = Color(0xFF30D158)
+    val Warning = Color(0xFFFFD60A)
 }

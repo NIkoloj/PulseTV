@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -63,8 +64,11 @@ fun ChannelAvatarCard(
             focusedContainerColor = PulseColors.SurfaceFocused,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(elevationColor = PulseColors.FocusGlow, elevation = 14.dp),
+        ),
         border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, PulseColors.GlassBorder), shape = shape),
+            border = Border(BorderStroke(0.75.dp, PulseColors.GlassBorder), shape = shape),
             focusedBorder = Border(BorderStroke(2.dp, PulseColors.FocusBorder), shape = shape),
         ),
     ) {
@@ -145,15 +149,18 @@ fun CategoryCard(
                 focusedContainerColor = PulseColors.SurfaceElevated,
             ),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
+            glow = ClickableSurfaceDefaults.glow(
+                focusedGlow = Glow(elevationColor = PulseColors.FocusGlow, elevation = 16.dp),
+            ),
             border = ClickableSurfaceDefaults.border(
                 border = Border(
                     BorderStroke(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) PulseColors.Accent else PulseColors.GlassBorder,
+                        width = if (selected) 2.dp else 0.75.dp,
+                        color = if (selected) Color.White.copy(alpha = 0.75f) else PulseColors.GlassBorder,
                     ),
                     shape = shape,
                 ),
-                focusedBorder = Border(BorderStroke(2.5.dp, PulseColors.FocusBorder), shape = shape),
+                focusedBorder = Border(BorderStroke(2.2.dp, PulseColors.FocusBorder), shape = shape),
             ),
         ) {
             AsyncImage(

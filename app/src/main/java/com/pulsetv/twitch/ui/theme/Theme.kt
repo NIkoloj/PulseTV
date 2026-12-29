@@ -6,8 +6,8 @@ import androidx.tv.material3.darkColorScheme
 
 private val PulseDarkColorScheme = darkColorScheme(
     primary = PulseColors.Accent,
-    onPrimary = PulseColors.TextPrimary,
-    primaryContainer = PulseColors.AccentGlow,
+    onPrimary = PulseColors.Background,
+    primaryContainer = PulseColors.AccentContainer,
     onPrimaryContainer = PulseColors.TextPrimary,
     secondary = PulseColors.AccentSoft,
     onSecondary = PulseColors.Background,

@@ -43,6 +43,12 @@ sealed interface DevicePollResult {
     data class Error(val message: String) : DevicePollResult
 }
 
+/**
+ * Thrown ONLY when Twitch explicitly rejects the refresh token (HTTP 400 / 401),
+ * never on transient network errors, DNS failures, timeouts, or 5xx responses.
+ */
+class RefreshTokenRevokedException(message: String) : IOException(message)
+
 class TwitchAuthService(
     private val httpClient: OkHttpClient,
     private val json: Json,
@@ -135,7 +141,10 @@ class TwitchAuthService(
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val errMsg = parseErrorMessage(raw).ifBlank { "HTTP ${response.code}" }
-                throw IOException("Не удалось обновить токен Twitch: $errMsg")
+                if (response.code == 400 || response.code == 401) {
+                    throw RefreshTokenRevokedException("Токен обновления недействителен: $errMsg")
+                }
+                throw IOException("Временная ошибка обновления токена Twitch: $errMsg")
             }
             json.decodeFromString<TokenResponseDto>(raw)
         }
