@@ -10,9 +10,9 @@ val PulseTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 44.sp,
-        lineHeight = 50.sp,
-        letterSpacing = (-0.8).sp,
+        fontSize = 52.sp,
+        lineHeight = 58.sp,
+        letterSpacing = (-1.4).sp,
     ),
     displayMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,

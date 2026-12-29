@@ -2,16 +2,16 @@ package com.pulsetv.twitch.ui.player
 
 import android.app.Activity
 import android.view.KeyEvent as AndroidKeyEvent
-import android.view.SurfaceView
-import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,25 +24,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,601 +45,247 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.common.VideoSize
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import com.pulsetv.twitch.domain.model.TwitchStream
-import com.pulsetv.twitch.ui.components.LivePill
-import com.pulsetv.twitch.ui.components.MetaChip
-import com.pulsetv.twitch.ui.components.StreamCard
+import com.pulsetv.twitch.ui.components.ScreenGutter
+import com.pulsetv.twitch.ui.components.StageCaption
+import com.pulsetv.twitch.ui.components.StageCaptionView
+import com.pulsetv.twitch.ui.components.StreamTile
+import com.pulsetv.twitch.ui.components.TileSize
 import com.pulsetv.twitch.ui.components.TvActionButton
+import com.pulsetv.twitch.ui.stage.StagePlayer
 import com.pulsetv.twitch.ui.theme.PulseColors
 import kotlinx.coroutines.delay
-import okhttp3.OkHttpClient
-import kotlin.math.roundToInt
 
-private enum class HudSubPanel { NONE, QUALITY, CHANNELS }
+private enum class Panel { CONTROLS, QUALITY, CHANNELS }
 
+/**
+ * Everything that may appear over a stream being watched, which is normally nothing.
+ * OK: controls. ←/→: previous/next of my channels. ↓: my channels. Back: hide, then leave.
+ */
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel,
-    httpClient: OkHttpClient,
+    player: StagePlayer,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val liveChannels by viewModel.liveFollowedStreams.collectAsStateWithLifecycle()
+    val channels by viewModel.liveChannels.collectAsStateWithLifecycle()
     val pinnedLogins by viewModel.pinnedLogins.collectAsStateWithLifecycle()
-    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
-    val isCurrentPinned = state.stream.userLogin.lowercase() in pinnedLogins
+    val stream = player.stream ?: return
+    val pinned = stream.userLogin.lowercase() in pinnedLogins
+    val others = remember(channels, stream.userLogin) {
+        channels.filterNot { it.userLogin.equals(stream.userLogin, ignoreCase = true) }
+    }
 
-    var hudVisible by remember { mutableStateOf(true) }
-    var subPanel by remember { mutableStateOf(HudSubPanel.NONE) }
-    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    var isPlaying by remember { mutableStateOf(true) }
-    var isBuffering by remember { mutableStateOf(true) }
-    var playbackError by remember { mutableStateOf<String?>(null) }
-    var qualityOptions by remember { mutableStateOf(listOf(VideoQualityOption.Auto)) }
-    var selectedQuality by remember { mutableStateOf(VideoQualityOption.Auto) }
-    var activeResolutionBadge by remember { mutableStateOf("") }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var titleVisible by remember { mutableStateOf(true) }
+    var interaction by remember { mutableIntStateOf(0) }
+    var slow by remember { mutableStateOf(false) }
 
     val rootFocus = remember { FocusRequester() }
-    val playPauseFocus = remember { FocusRequester() }
+    val panelFocus = remember { FocusRequester() }
+    val error = player.error
 
-    val trackSelector = remember {
-        DefaultTrackSelector(context).apply {
-            setParameters(
-                buildUponParameters()
-                    .setForceHighestSupportedBitrate(true)
-                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
-                    .setExceedRendererCapabilitiesIfNecessary(false)
-            )
-        }
-    }
-
-    val exoPlayer = remember {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 1_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500,
-            )
-            .build()
-
-        ExoPlayer.Builder(context)
-            .setTrackSelector(trackSelector)
-            .setLoadControl(loadControl)
-            .build()
-            .apply {
-                playWhenReady = true
-                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-            }
-    }
-
-    // Apply default quality preference (including MAX_SOURCE highest-bitrate lock) when starting playback
-    LaunchedEffect(preferences.qualityPreference) {
-        val pref = preferences.qualityPreference
-        val builder = trackSelector.buildUponParameters()
-            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            .setForceHighestSupportedBitrate(pref.forceHighestBitrate)
-            .setExceedRendererCapabilitiesIfNecessary(false)
-        if (pref.maxHeight != null) {
-            builder.setMaxVideoSize(Int.MAX_VALUE, pref.maxHeight)
-        } else {
-            builder.clearVideoSizeConstraints()
-        }
-        trackSelector.setParameters(builder)
-        selectedQuality = VideoQualityOption.Auto
-    }
-
-    // Keep TV screen awake strictly during playback
+    val context = LocalContext.current
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_READY) {
-                    playbackError = null
-                }
-            }
-
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
-            override fun onTracksChanged(tracks: Tracks) {
-                qualityOptions = extractVideoQualityOptions(tracks)
-                activeResolutionBadge = formatVideoTelemetry(exoPlayer.videoFormat)
-            }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                val badge = formatVideoTelemetry(exoPlayer.videoFormat)
-                if (badge.isNotBlank()) {
-                    activeResolutionBadge = badge
-                } else if (videoSize.height > 0) {
-                    activeResolutionBadge = "${videoSize.height}p"
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                // Auto-recover when HLS live window shifts past current position (e.g. after a commercial break)
-                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                    playbackError = null
-                    isBuffering = true
-                    exoPlayer.seekToDefaultPosition()
-                    exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
-                    return
-                }
-                playbackError = "Ошибка воспроизведения: ${error.errorCodeName}"
-                isBuffering = false
-            }
-        }
-
-        exoPlayer.addListener(listener)
-
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    // Prepare ExoPlayer whenever stream URL resolves
-    LaunchedEffect(state.resolved?.hlsPlaylistUrl) {
-        val resolved = state.resolved ?: return@LaunchedEffect
-        playbackError = null
-        isBuffering = true
-        activeResolutionBadge = ""
-        selectedQuality = VideoQualityOption.Auto
-
-        val dataSourceFactory = OkHttpDataSource.Factory(httpClient)
-            .setUserAgent("PulseTV-AndroidTV/1.0")
-
-        val liveConfig = MediaItem.LiveConfiguration.Builder()
-            .setTargetOffsetMs(if (resolved.lowLatencyEnabled) 2_500L else 6_000L)
-            .setMinPlaybackSpeed(0.97f)
-            .setMaxPlaybackSpeed(1.04f)
-            .build()
-
-        val mediaItem = MediaItem.Builder()
-            .setUri(resolved.hlsPlaylistUrl)
-            .setLiveConfiguration(liveConfig)
-            .build()
-
-        val hlsSource = HlsMediaSource.Factory(dataSourceFactory)
-            .setAllowChunklessPreparation(true)
-            .createMediaSource(mediaItem)
-
-        exoPlayer.setMediaSource(hlsSource)
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+    // The name shows itself for a moment on every channel change
+    LaunchedEffect(stream.userLogin) {
+        titleVisible = true
+        delay(3_000L)
+        titleVisible = false
     }
-
-    // Live-edge drift watchdog: auto-resync if commercial break or buffering stalls playback far behind live
-    LaunchedEffect(isPlaying, state.resolved?.hlsPlaylistUrl) {
-        if (!isPlaying || state.resolved == null) return@LaunchedEffect
-        while (true) {
-            delay(12_000L)
-            if (exoPlayer.isPlaying && exoPlayer.isCurrentMediaItemLive) {
-                val liveOffset = exoPlayer.currentLiveOffset
-                if (liveOffset != C.TIME_UNSET && liveOffset > 25_000L) {
-                    exoPlayer.seekToDefaultPosition()
-                }
-            }
+    LaunchedEffect(panel, interaction, player.isPlaying) {
+        if (panel == Panel.CONTROLS && player.isPlaying) {
+            delay(3_500L)
+            panel = null
         }
     }
-
-    // Auto-hide HUD cleanly during playback
-    LaunchedEffect(hudVisible, subPanel, lastInteractionMs, isPlaying) {
-        if (hudVisible && isPlaying && subPanel == HudSubPanel.NONE) {
-            delay(4_200L)
-            hudVisible = false
+    LaunchedEffect(player.isLoading, stream.userLogin) {
+        slow = false
+        if (player.isLoading) {
+            delay(2_500L)
+            slow = true
         }
     }
-
-    // Focus management when HUD toggles
-    LaunchedEffect(hudVisible) {
-        if (hudVisible) {
-            runCatching { playPauseFocus.requestFocus() }
-        } else {
+    LaunchedEffect(panel, error != null) {
+        if (panel == null && error == null) {
             runCatching { rootFocus.requestFocus() }
+        } else {
+            // The panel has to be laid out before it can take focus
+            repeat(5) {
+                delay(30L)
+                if (runCatching { panelFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
         }
+    }
+
+    fun zap(step: Int) {
+        val target = neighbourChannel(channels, stream, step)
+        if (target != null) player.watch(target, viaZap = true) else panel = Panel.CONTROLS
     }
 
     BackHandler {
-        when {
-            subPanel != HudSubPanel.NONE -> {
-                subPanel = HudSubPanel.NONE
-                lastInteractionMs = System.currentTimeMillis()
-            }
-            hudVisible -> {
-                hudVisible = false
-            }
-            else -> onBack()
+        when (panel) {
+            Panel.QUALITY -> panel = Panel.CONTROLS
+            Panel.CONTROLS, Panel.CHANNELS -> panel = null
+            null -> onBack()
         }
-    }
-
-    fun applyQuality(option: VideoQualityOption) {
-        selectedQuality = option
-        val params = trackSelector.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-        if (option.isAuto) {
-            params
-                .clearVideoSizeConstraints()
-                .setForceHighestSupportedBitrate(preferences.qualityPreference.forceHighestBitrate)
-        } else {
-            val group = exoPlayer.currentTracks.groups.getOrNull(option.groupIndex)
-            if (group != null) {
-                params
-                    .clearVideoSizeConstraints()
-                    .setForceHighestSupportedBitrate(false)
-                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
-            }
-        }
-        trackSelector.setParameters(params)
-        subPanel = HudSubPanel.NONE
-        lastInteractionMs = System.currentTimeMillis()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
             .focusRequester(rootFocus)
-            .focusable()
-            .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                lastInteractionMs = System.currentTimeMillis()
-                val nativeCode = keyEvent.nativeKeyEvent.keyCode
-
-                if (nativeCode == AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                    hudVisible = true
-                    return@onPreviewKeyEvent true
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                interaction++
+                val code = event.nativeKeyEvent.keyCode
+                when (code) {
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
+                    AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        player.togglePause()
+                        panel = Panel.CONTROLS
+                        return@onPreviewKeyEvent true
+                    }
+                    AndroidKeyEvent.KEYCODE_CHANNEL_UP -> {
+                        zap(1)
+                        return@onPreviewKeyEvent true
+                    }
+                    AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                        zap(-1)
+                        return@onPreviewKeyEvent true
+                    }
                 }
-
-                if (!hudVisible) {
-                    when (nativeCode) {
+                val down = code == AndroidKeyEvent.KEYCODE_DPAD_DOWN
+                when {
+                    error != null -> when (code) {
+                        AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_DPAD_UP -> true
+                        else -> false
+                    }
+                    panel == Panel.CONTROLS && down -> {
+                        if (others.isNotEmpty()) panel = Panel.CHANNELS
+                        true
+                    }
+                    panel == Panel.CHANNELS && code == AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        panel = Panel.CONTROLS
+                        true
+                    }
+                    panel != null -> false
+                    else -> when (code) {
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { zap(-1); true }
+                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { zap(1); true }
                         AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
-                            hudVisible = true
-                            subPanel = if (liveChannels.size > 1) HudSubPanel.CHANNELS else HudSubPanel.NONE
+                            panel = if (others.isNotEmpty()) Panel.CHANNELS else Panel.CONTROLS
                             true
                         }
                         AndroidKeyEvent.KEYCODE_DPAD_CENTER,
                         AndroidKeyEvent.KEYCODE_ENTER,
-                        AndroidKeyEvent.KEYCODE_DPAD_UP,
-                        AndroidKeyEvent.KEYCODE_DPAD_LEFT,
-                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            hudVisible = true
+                        AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                            panel = Panel.CONTROLS
                             true
                         }
                         else -> false
                     }
-                } else {
-                    false
                 }
-            },
+            }
+            .focusable(),
     ) {
-        // Hardware-accelerated SurfaceView (zero TextureView overhead on Android TV!)
-        AndroidView(
-            factory = { ctx ->
-                SurfaceView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    keepScreenOn = true
-                    exoPlayer.setVideoSurfaceView(this)
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        // Subtle loading pill when resolving or buffering
-        if (state.isResolving || isBuffering) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(PulseColors.GlassFill)
-                    .border(1.dp, PulseColors.GlassBorder, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-            ) {
-                Text(
-                    text = if (state.isResolving) "Подключаемся к ${state.stream.userName}…" else "Буферизация…",
-                    color = PulseColors.TextPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-        }
-
-        // Error overlay if stream offline / unreachable
-        val displayError = state.error ?: playbackError
-        if (displayError != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xD907080C)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(PulseColors.Surface)
-                        .border(1.dp, PulseColors.GlassBorder, RoundedCornerShape(24.dp))
-                        .padding(36.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(
-                        text = state.stream.userName,
-                        color = PulseColors.TextPrimary,
-                        style = MaterialTheme.typography.headlineLarge,
-                    )
-                    Text(
-                        text = displayError,
-                        color = PulseColors.TextSecondary,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        TvActionButton(
-                            text = "Повторить",
-                            icon = Icons.Rounded.Refresh,
-                            primary = true,
-                            onClick = {
-                                playbackError = null
-                                viewModel.reload()
-                            },
-                        )
-                        TvActionButton(
-                            text = "Назад",
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            onClick = onBack,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Minimalist Apple TV / Netflix HUD
         AnimatedVisibility(
-            visible = hudVisible && displayError == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
+            visible = titleVisible || panel != null || error != null || slow,
+            enter = fadeIn(tween(250)) + slideInVertically(tween(420)) { it / 16 },
+            exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { it / 16 },
+            modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Top Info Gradient Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color(0xD905060A), Color.Transparent),
-                            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.45f to Color.Black.copy(alpha = 0.55f),
+                            1f to Color.Black.copy(alpha = 0.88f),
                         )
-                        .padding(horizontal = 48.dp, vertical = 30.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (state.stream.avatarUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = state.stream.avatarUrl,
-                                contentDescription = state.stream.userName,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(PulseColors.SurfaceElevated),
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = state.stream.userName,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                LivePill(viewerCount = state.stream.viewerCount)
-                                if (activeResolutionBadge.isNotBlank()) {
-                                    MetaChip(text = activeResolutionBadge)
-                                }
-                            }
-                            if (state.stream.title.isNotBlank()) {
-                                Text(
-                                    text = state.stream.title,
-                                    color = PulseColors.TextPrimary.copy(alpha = 0.82f),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-
-                    if (state.stream.gameName.isNotBlank()) {
-                        MetaChip(
-                            text = state.stream.gameName,
-                            backgroundColor = PulseColors.GlassFill,
-                        )
-                    }
-                }
-
-                // Bottom Control Dock + Subpanels
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xE605060A)),
-                            )
-                        )
-                        .padding(horizontal = 48.dp, vertical = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    // Quality Picker Subpanel
-                    if (subPanel == HudSubPanel.QUALITY) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Качество трансляции",
-                                color = PulseColors.TextSecondary,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(qualityOptions, key = { it.id }) { option ->
-                                    QualityChip(
-                                        label = option.label,
-                                        selected = option.id == selectedQuality.id,
-                                        onClick = { applyQuality(option) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Quick Live Channel Switcher Subpanel
-                    if (subPanel == HudSubPanel.CHANNELS && liveChannels.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Быстрое переключение · Ваши каналы в эфире",
-                                color = PulseColors.TextSecondary,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            ) {
-                                items(liveChannels, key = { it.userId }) { channel ->
-                                    StreamCard(
-                                        stream = channel,
-                                        cardWidth = 212.dp,
-                                        compact = true,
-                                        onClick = {
-                                            subPanel = HudSubPanel.NONE
-                                            viewModel.switchToStream(channel)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Primary Player Action Pills
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    )
+                    .padding(top = 110.dp, bottom = 32.dp)
+                    // Focus never leaks into the shelves that wait underneath
+                    .focusProperties { onExit = { if (panel != null || player.error != null) cancelFocusChange() } }
+                    .focusGroup(),
+            ) {
+                StageCaptionView(
+                    StageCaption(
+                        key = stream.userId.ifBlank { stream.userLogin },
+                        name = stream.userName,
+                        title = error ?: stream.title,
+                        meta = if (error == null && slow) "Подключаемся…" else "",
+                    )
+                )
+                when {
+                    error != null -> Row(
+                        modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         TvActionButton(
-                            text = if (isPlaying) "Пауза" else "Смотреть",
-                            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            text = "Повторить",
                             primary = true,
-                            onClick = {
-                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                lastInteractionMs = System.currentTimeMillis()
-                            },
-                            modifier = Modifier.focusRequester(playPauseFocus),
+                            onClick = { player.reload() },
+                            modifier = Modifier.focusRequester(panelFocus),
                         )
+                        TvActionButton(text = "Назад", onClick = onBack)
+                    }
 
-                        TvActionButton(
-                            text = "В прямой эфир",
-                            icon = Icons.Rounded.FastForward,
-                            onClick = {
-                                exoPlayer.seekToDefaultPosition()
-                                if (!exoPlayer.isPlaying) exoPlayer.play()
-                                lastInteractionMs = System.currentTimeMillis()
-                            },
-                        )
+                    panel == Panel.CONTROLS -> Controls(
+                        player = player,
+                        pinned = pinned,
+                        firstFocus = panelFocus,
+                        onQuality = { panel = Panel.QUALITY },
+                        onPin = { viewModel.togglePin(stream) },
+                    )
 
-                        TvActionButton(
-                            text = "Качество: ${selectedQuality.label}",
-                            icon = Icons.Rounded.HighQuality,
-                            onClick = {
-                                subPanel = if (subPanel == HudSubPanel.QUALITY) HudSubPanel.NONE else HudSubPanel.QUALITY
-                                lastInteractionMs = System.currentTimeMillis()
-                            },
-                        )
-
-                        if (liveChannels.isNotEmpty()) {
+                    panel == Panel.QUALITY -> LazyRow(
+                        contentPadding = PaddingValues(horizontal = ScreenGutter),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 18.dp),
+                    ) {
+                        items(player.qualityOptions, key = { it.id }) { option ->
+                            val selected = option.id == player.selectedQuality.id
                             TvActionButton(
-                                text = "Каналы (${liveChannels.size})",
-                                icon = Icons.Rounded.LiveTv,
+                                text = option.label,
+                                icon = if (selected) Icons.Rounded.Check else null,
+                                primary = selected,
                                 onClick = {
-                                    subPanel = if (subPanel == HudSubPanel.CHANNELS) HudSubPanel.NONE else HudSubPanel.CHANNELS
-                                    lastInteractionMs = System.currentTimeMillis()
+                                    player.selectQuality(option)
+                                    panel = Panel.CONTROLS
                                 },
+                                modifier = if (selected) Modifier.focusRequester(panelFocus) else Modifier,
                             )
                         }
-
-                        TvActionButton(
-                            text = if (isCurrentPinned) "★ Закреплён" else "Закрепить",
-                            icon = Icons.Rounded.PushPin,
-                            onClick = {
-                                viewModel.togglePinCurrentStream()
-                                lastInteractionMs = System.currentTimeMillis()
-                            },
-                        )
-
-                        TvActionButton(
-                            text = "Обновить",
-                            icon = Icons.Rounded.Refresh,
-                            onClick = {
-                                viewModel.reload()
-                                lastInteractionMs = System.currentTimeMillis()
-                            },
-                        )
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        TvActionButton(
-                            text = "Назад",
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            onClick = onBack,
-                        )
                     }
+
+                    panel == Panel.CHANNELS -> Channels(
+                        channels = others,
+                        firstFocus = panelFocus,
+                        onSelect = {
+                            panel = null
+                            player.watch(it)
+                        },
+                    )
                 }
             }
         }
@@ -652,55 +293,74 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun QualityChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun Controls(
+    player: StagePlayer,
+    pinned: Boolean,
+    firstFocus: FocusRequester,
+    onQuality: () -> Unit,
+    onPin: () -> Unit,
 ) {
-    val pillShape = RoundedCornerShape(999.dp)
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = pillShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Color(0x3DFFFFFF) else PulseColors.GlassFill,
-            contentColor = Color.White,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color.Black,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                BorderStroke(1.dp, if (selected) Color.White.copy(alpha = 0.65f) else PulseColors.GlassBorder),
-                shape = pillShape,
-            ),
-            focusedBorder = Border.None,
-        ),
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenGutter).padding(top = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+        TvActionButton(
+            text = null,
+            icon = if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = if (player.isPlaying) "Пауза" else "Продолжить",
+            primary = true,
+            onClick = { player.togglePause() },
+            modifier = Modifier.focusRequester(firstFocus),
+        )
+        TvActionButton(
+            text = null,
+            icon = if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+            contentDescription = if (pinned) "Открепить канал" else "Закрепить канал",
+            primary = pinned,
+            onClick = onPin,
+        )
+        TvActionButton(
+            text = if (player.selectedQuality.isAuto) "Качество" else player.selectedQuality.label,
+            onClick = onQuality,
+        )
+        if (player.behindLive) {
+            TvActionButton(text = "К прямому эфиру", onClick = { player.goLive() })
+        }
+
+        Spacer(Modifier.weight(1f))
+        if (player.telemetry.isNotBlank()) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
+                text = player.telemetry,
+                color = Color.White.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
             )
+        }
+        if (!player.behindLive) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(PulseColors.LiveCrimson))
+            Text(text = "В эфире", color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
 
-private fun formatVideoTelemetry(format: androidx.media3.common.Format?): String {
-    if (format == null || format.height <= 0) return ""
-    val fps = if (format.frameRate > 0f) format.frameRate.roundToInt() else 0
-    val res = if (fps >= 50) "${format.height}p$fps" else "${format.height}p"
-    val codec = when {
-        format.sampleMimeType?.contains("av01", ignoreCase = true) == true -> "AV1"
-        format.sampleMimeType?.contains("hevc", ignoreCase = true) == true ||
-            format.codecs?.startsWith("hev", ignoreCase = true) == true ||
-            format.codecs?.startsWith("hvc", ignoreCase = true) == true -> "HEVC"
-        format.sampleMimeType?.contains("avc", ignoreCase = true) == true -> "H.264"
-        else -> ""
+@Composable
+private fun Channels(
+    channels: List<TwitchStream>,
+    firstFocus: FocusRequester,
+    onSelect: (TwitchStream) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = ScreenGutter, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(TileSize.Gap),
+        modifier = Modifier.fillMaxWidth().height(TileSize.StreamHeight + 28.dp),
+    ) {
+        items(channels, key = { it.userId }) { channel ->
+            StreamTile(
+                stream = channel,
+                onClick = { onSelect(channel) },
+                modifier = if (channel == channels.first()) Modifier.focusRequester(firstFocus) else Modifier,
+            )
+        }
     }
-    val bitrate = if (format.bitrate > 0) {
-        String.format(java.util.Locale.US, "%.1f Mbps", format.bitrate / 1_000_000f)
-    } else {
-        ""
-    }
-    return listOf(res, codec, bitrate).filter { it.isNotBlank() }.joinToString(" · ")
 }

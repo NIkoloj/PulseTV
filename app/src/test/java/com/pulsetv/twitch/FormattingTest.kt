@@ -1,5 +1,6 @@
 package com.pulsetv.twitch
 
+import com.pulsetv.twitch.domain.model.formatOnAir
 import com.pulsetv.twitch.domain.model.formatThumbnailUrl
 import com.pulsetv.twitch.domain.model.formatUptime
 import com.pulsetv.twitch.domain.model.formatViewerCount
@@ -38,5 +39,15 @@ class FormattingTest {
         assertEquals("2ч 15м", formatUptime("2026-12-28T13:15:00Z", nowMs = now))
         assertEquals("45м", formatUptime("2026-12-28T14:45:00Z", nowMs = now))
         assertEquals("только что", formatUptime("2026-12-28T15:29:40Z", nowMs = now))
+    }
+
+    @Test
+    fun formatOnAir_readsAsSentence() {
+        val now = Instant.parse("2026-12-28T15:30:00Z").toEpochMilli()
+        assertEquals("идёт 2 ч 15 мин", formatOnAir("2026-12-28T13:15:00Z", nowMs = now))
+        assertEquals("идёт 2 ч", formatOnAir("2026-12-28T13:30:00Z", nowMs = now))
+        assertEquals("идёт 45 мин", formatOnAir("2026-12-28T14:45:00Z", nowMs = now))
+        assertEquals("только что начался", formatOnAir("2026-12-28T15:29:40Z", nowMs = now))
+        assertEquals("", formatOnAir("не дата", nowMs = now))
     }
 }

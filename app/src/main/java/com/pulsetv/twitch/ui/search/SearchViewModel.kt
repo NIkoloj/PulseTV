@@ -68,7 +68,7 @@ class SearchViewModel(
     }
 
     fun showOfflineNotice(channelName: String) {
-        _uiState.update { it.copy(notice = "$channelName сейчас оффлайн") }
+        _uiState.update { it.copy(notice = "$channelName сейчас не в эфире") }
         viewModelScope.launch {
             delay(2_400L)
             _uiState.update { it.copy(notice = null) }

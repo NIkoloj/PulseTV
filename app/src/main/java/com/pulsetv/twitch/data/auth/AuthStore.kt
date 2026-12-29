@@ -47,6 +47,7 @@ class AuthStore(
         const val USER_AVATAR = "user_avatar"
         const val QUALITY_PREF = "quality_pref"
         const val LOW_LATENCY = "low_latency"
+        const val LIVE_PREVIEW = "live_preview"
         const val WATCH_HISTORY = "watch_history_v1"
         const val WEB_AUTH_TOKEN = "web_auth_token"
     }
@@ -174,6 +175,11 @@ class AuthStore(
         _preferencesFlow.value = readPreferencesSync()
     }
 
+    suspend fun setLivePreviewEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
+        prefs.edit().putBoolean(Keys.LIVE_PREVIEW, enabled).commit()
+        _preferencesFlow.value = readPreferencesSync()
+    }
+
     suspend fun recordChannelWatch(stream: TwitchStream, nowMs: Long = System.currentTimeMillis()) =
         withContext(Dispatchers.IO) {
             val login = stream.userLogin.trim().lowercase()
@@ -278,6 +284,7 @@ class AuthStore(
         return PlayerPreferences(
             qualityPreference = quality,
             lowLatencyEnabled = lowLatency,
+            livePreviewEnabled = prefs.getBoolean(Keys.LIVE_PREVIEW, true),
         )
     }
 

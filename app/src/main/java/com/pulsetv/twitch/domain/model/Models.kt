@@ -112,6 +112,7 @@ enum class QualityPreference(
 data class PlayerPreferences(
     val qualityPreference: QualityPreference = QualityPreference.MAX_SOURCE,
     val lowLatencyEnabled: Boolean = true,
+    val livePreviewEnabled: Boolean = true,
 )
 
 @Immutable
@@ -160,6 +161,21 @@ fun formatViewerCount(count: Int): String = when {
     count >= 10_000 -> String.format(java.util.Locale.US, "%.1fK", count / 1_000f)
     count >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", count / 1_000f)
     else -> count.toString()
+}
+
+/** «идёт 2 ч 14 мин» — for the single quiet line under the stream title. */
+fun formatOnAir(startedAtIso: String, nowMs: Long = System.currentTimeMillis()): String {
+    if (startedAtIso.isBlank()) return ""
+    val startedMs = runCatching { java.time.Instant.parse(startedAtIso).toEpochMilli() }.getOrNull() ?: return ""
+    val totalMinutes = ((nowMs - startedMs) / 60_000L).coerceAtLeast(0L)
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    return when {
+        hours > 0 && minutes > 0 -> "идёт $hours ч $minutes мин"
+        hours > 0 -> "идёт $hours ч"
+        minutes > 0 -> "идёт $minutes мин"
+        else -> "только что начался"
+    }
 }
 
 fun formatUptime(startedAtIso: String, nowMs: Long = System.currentTimeMillis()): String {

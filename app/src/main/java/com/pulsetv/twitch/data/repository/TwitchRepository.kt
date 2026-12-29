@@ -102,6 +102,9 @@ class TwitchRepository(
     suspend fun setLowLatencyEnabled(enabled: Boolean) =
         authStore.setLowLatencyEnabled(enabled)
 
+    suspend fun setLivePreviewEnabled(enabled: Boolean) =
+        authStore.setLivePreviewEnabled(enabled)
+
     suspend fun recordChannelWatch(stream: TwitchStream) {
         authStore.recordChannelWatch(stream)
     }

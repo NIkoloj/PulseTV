@@ -1,10 +1,13 @@
 package com.pulsetv.twitch.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,8 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pulsetv.twitch.data.update.AppReleaseInfo
@@ -38,10 +45,20 @@ import com.pulsetv.twitch.ui.player.PlayerViewModel
 import com.pulsetv.twitch.ui.search.SearchScreen
 import com.pulsetv.twitch.ui.search.SearchViewModel
 import com.pulsetv.twitch.ui.settings.SettingsOverlay
+import com.pulsetv.twitch.ui.stage.Stage
+import com.pulsetv.twitch.ui.stage.StagePlayer
+import com.pulsetv.twitch.ui.stage.StageShade
 import com.pulsetv.twitch.ui.theme.PulseColors
 import com.pulsetv.twitch.ui.update.UpdateOverlay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+/** What a screen wants to see behind itself. [keepPicture]: leave the last still, stop the video. */
+data class StageRequest(
+    val stream: TwitchStream?,
+    val dim: Boolean = false,
+    val keepPicture: Boolean = false,
+)
 
 private sealed interface SessionLoadState {
     data object Loading : SessionLoadState
@@ -60,7 +77,6 @@ fun PulseTvRoot(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = null)
 
     var selectedTab by remember { mutableStateOf(TopTab.HOME) }
-    var activeStream by remember { mutableStateOf<TwitchStream?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showWebLogin by remember { mutableStateOf(false) }
 
@@ -84,6 +100,18 @@ fun PulseTvRoot(container: AppContainer) {
     }
 
     val coroutineScope = rememberCoroutineScope()
+
+    // One player for browsing and watching: the picture never restarts between the two
+    val context = LocalContext.current
+    val player = remember {
+        StagePlayer(context.applicationContext, container.httpClient, container.repository, coroutineScope)
+    }
+    DisposableEffect(Unit) { onDispose { player.release() } }
+    LaunchedEffect(preferences) { player.updatePreferences(preferences) }
+    LifecycleStartEffect(Unit) {
+        player.resume()
+        onStopOrDispose { player.suspend() }
+    }
 
     fun checkForUpdates(openDialogIfFound: Boolean) {
         coroutineScope.launch {
@@ -131,7 +159,10 @@ fun PulseTvRoot(container: AppContainer) {
             is SessionLoadState.Ready -> {
                 val session = state.session
                 if (session == null) {
-                    activeStream = null
+                    LaunchedEffect(Unit) {
+                        player.leave()
+                        player.preview(null)
+                    }
                     showSettings = false
                     val loginViewModel: LoginViewModel = viewModel(
                         key = "login",
@@ -146,39 +177,66 @@ fun PulseTvRoot(container: AppContainer) {
                         factory = simpleFactory { HomeViewModel(container.repository) },
                     )
 
-                    if (activeStream != null) {
-                        val stream = activeStream!!
-                        val playerViewModel: PlayerViewModel = viewModel(
-                            key = "player_${stream.userLogin}",
-                            factory = simpleFactory { PlayerViewModel(stream, container.repository) },
-                        )
-                        PlayerScreen(
-                            viewModel = playerViewModel,
-                            httpClient = container.httpClient,
-                            onBack = {
-                                activeStream = null
-                                homeViewModel.refresh(silent = true)
+                    val playerViewModel: PlayerViewModel = viewModel(
+                        key = "player_${session.user.id}",
+                        factory = simpleFactory { PlayerViewModel(container.repository) },
+                    )
+
+                    val watching = player.watching
+                    val browsing = !watching
+                    var stage by remember(session.user.id) { mutableStateOf(StageRequest(null, dim = true)) }
+                    var picture by remember(session.user.id) { mutableStateOf<TwitchStream?>(null) }
+                    var topShelf by remember { mutableStateOf(true) }
+                    val overlayOpen = showSettings || showWebLogin || showUpdateDialog
+
+                    LaunchedEffect(stage, watching) {
+                        if (watching) return@LaunchedEffect
+                        if (!stage.keepPicture) picture = stage.stream
+                        player.preview(stage.stream)
+                    }
+
+                    Stage(player = player, artwork = if (watching) player.stream else picture)
+                    StageShade(visible = browsing, dim = stage.dim)
+
+                    val uiAlpha by animateFloatAsState(
+                        targetValue = if (browsing) 1f else 0f,
+                        animationSpec = tween(if (browsing) 450 else 380),
+                        label = "ui",
+                    )
+                    val onStage: (StageRequest) -> Unit = { stage = it }
+                    val onTopShelf: (Boolean) -> Unit = { topShelf = it }
+                    val open: (TwitchStream) -> Unit = { player.watch(it) }
+
+                    // Update/settings/login overlays return focus to the navigation
+                    var overlayWasOpen by remember { mutableStateOf(false) }
+                    LaunchedEffect(overlayOpen) {
+                        if (overlayWasOpen && !overlayOpen) runCatching { navFocusRequester.requestFocus() }
+                        overlayWasOpen = overlayOpen
+                    }
+
+                    BackHandler(enabled = browsing && selectedTab != TopTab.HOME) {
+                        selectedTab = TopTab.HOME
+                    }
+
+                    // The shelves stay alive under the stream, so Back lands exactly where you left
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = uiAlpha
+                                translationY = (1f - uiAlpha) * 40.dp.toPx()
                             },
-                        )
-                    } else {
-                        var browseVmRef by remember(session.user.id) { mutableStateOf<BrowseViewModel?>(null) }
-                        var searchVmRef by remember(session.user.id) { mutableStateOf<SearchViewModel?>(null) }
-
-                        BackHandler(enabled = showWebLogin || showUpdateDialog || showSettings || selectedTab != TopTab.HOME) {
-                            when {
-                                showWebLogin -> showWebLogin = false
-                                showUpdateDialog -> showUpdateDialog = false
-                                showSettings -> showSettings = false
-                                selectedTab != TopTab.HOME -> selectedTab = TopTab.HOME
-                            }
-                        }
-
+                    ) {
                         when (selectedTab) {
                             TopTab.HOME -> HomeScreen(
                                 viewModel = homeViewModel,
+                                active = browsing,
+                                mayTakeFocus = browsing && !overlayOpen,
                                 contentFocusRequester = homeContentFocus,
                                 navFocusRequester = navFocusRequester,
-                                onStreamSelected = { activeStream = it },
+                                onStage = onStage,
+                                onTopShelf = onTopShelf,
+                                onStreamSelected = open,
                                 onNavigateToBrowse = { selectedTab = TopTab.BROWSE },
                             )
 
@@ -187,12 +245,14 @@ fun PulseTvRoot(container: AppContainer) {
                                     key = "browse_${session.user.id}",
                                     factory = simpleFactory { BrowseViewModel(container.repository) },
                                 )
-                                browseVmRef = browseViewModel
                                 BrowseScreen(
                                     viewModel = browseViewModel,
+                                    active = browsing,
                                     contentFocusRequester = browseContentFocus,
                                     navFocusRequester = navFocusRequester,
-                                    onStreamSelected = { activeStream = it },
+                                    onStage = onStage,
+                                    onTopShelf = onTopShelf,
+                                    onStreamSelected = open,
                                 )
                             }
 
@@ -201,29 +261,28 @@ fun PulseTvRoot(container: AppContainer) {
                                     key = "search_${session.user.id}",
                                     factory = simpleFactory { SearchViewModel(container.repository) },
                                 )
-                                searchVmRef = searchViewModel
                                 SearchScreen(
                                     viewModel = searchViewModel,
+                                    active = browsing,
                                     contentFocusRequester = searchContentFocus,
                                     navFocusRequester = navFocusRequester,
-                                    onStreamSelected = { activeStream = it },
+                                    onStage = onStage,
+                                    onTopShelf = onTopShelf,
+                                    onStreamSelected = open,
                                 )
                             }
                         }
 
+                        val navAlpha by animateFloatAsState(if (topShelf) 1f else 0f, tween(300), label = "nav")
                         TopNavBar(
                             selectedTab = selectedTab,
                             user = session.user,
                             updateAvailableVersion = availableRelease?.tagName,
                             navFocusRequester = navFocusRequester,
                             contentFocusRequester = activeContentFocus,
-                            onSelectTab = { selectedTab = it },
-                            onRefreshClick = {
-                                when (selectedTab) {
-                                    TopTab.HOME -> homeViewModel.refresh()
-                                    TopTab.BROWSE -> browseVmRef?.refresh()
-                                    TopTab.SEARCH -> searchVmRef?.clearQuery()
-                                }
+                            onSelectTab = { tab ->
+                                if (tab == selectedTab && tab == TopTab.HOME) homeViewModel.refresh(silent = true)
+                                selectedTab = tab
                             },
                             onUpdateClick = {
                                 if (availableRelease != null) {
@@ -231,8 +290,31 @@ fun PulseTvRoot(container: AppContainer) {
                                 }
                             },
                             onSettingsClick = { showSettings = true },
-                            modifier = Modifier.align(Alignment.TopCenter),
+                            enabled = topShelf && browsing,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .graphicsLayer { alpha = navAlpha },
                         )
+                    }
+
+                    if (watching) {
+                        PlayerScreen(
+                            viewModel = playerViewModel,
+                            player = player,
+                            onBack = {
+                                player.leave()
+                                homeViewModel.refresh(silent = true)
+                                runCatching { activeContentFocus.requestFocus() }
+                            },
+                        )
+                    } else {
+                        BackHandler(enabled = overlayOpen) {
+                            when {
+                                showWebLogin -> showWebLogin = false
+                                showUpdateDialog -> showUpdateDialog = false
+                                else -> showSettings = false
+                            }
+                        }
 
                         if (showSettings) {
                             SettingsOverlay(
@@ -245,6 +327,9 @@ fun PulseTvRoot(container: AppContainer) {
                                 },
                                 onToggleLowLatency = { enabled ->
                                     coroutineScope.launch { container.repository.setLowLatencyEnabled(enabled) }
+                                },
+                                onToggleLivePreview = { enabled ->
+                                    coroutineScope.launch { container.repository.setLivePreviewEnabled(enabled) }
                                 },
                                 onWebSessionClick = {
                                     if (!webAuthToken.isNullOrBlank()) {

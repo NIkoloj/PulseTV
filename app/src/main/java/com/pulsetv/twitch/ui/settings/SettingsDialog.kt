@@ -56,6 +56,7 @@ fun SettingsOverlay(
     updateStatusLabel: String,
     onSelectQuality: (QualityPreference) -> Unit,
     onToggleLowLatency: (Boolean) -> Unit,
+    onToggleLivePreview: (Boolean) -> Unit,
     onWebSessionClick: () -> Unit,
     onCheckUpdates: () -> Unit,
     onLogout: () -> Unit,
@@ -154,6 +155,14 @@ fun SettingsOverlay(
                 selected = preferences.lowLatencyEnabled,
                 trailingText = if (preferences.lowLatencyEnabled) "Вкл" else "Выкл",
                 onClick = { onToggleLowLatency(!preferences.lowLatencyEnabled) },
+            )
+
+            // Muted live video behind the shelves while browsing
+            SettingsChoiceRow(
+                label = "Живой эфир за карточками (без звука)",
+                selected = preferences.livePreviewEnabled,
+                trailingText = if (preferences.livePreviewEnabled) "Вкл" else "Выкл",
+                onClick = { onToggleLivePreview(!preferences.livePreviewEnabled) },
             )
 
             // OTA Update Check Row

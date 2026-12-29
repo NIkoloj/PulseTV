@@ -15,6 +15,7 @@ object PulseColors {
     val SurfaceFocused = Color(0xFF2A2C34)
 
     val GlassFill = Color(0xB818191E)
+    val GlassNav = Color(0x8C2C2C32)
     val GlassFillSelected = Color(0x28FFFFFF)
     val GlassPillDark = Color(0x9E0A0B0E)
     val GlassBorder = Color(0x24FFFFFF)
